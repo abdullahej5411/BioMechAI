@@ -10,7 +10,14 @@ import 'pose_detection_service.dart';
 class ExerciseRecognitionService {
   final PoseDetectionService _poseService;
 
-  static const String apiUrl = 'https://biomechai.onrender.com/classify';
+  // ML server URL — injected at build time via:
+  //   flutter build apk --dart-define=ML_SERVER_URL=https://your-app.onrender.com/classify
+  // Falls back to the Render deployment URL if not provided.
+  // See .env.example at the project root for setup instructions.
+  static const String apiUrl = String.fromEnvironment(
+    'ML_SERVER_URL',
+    defaultValue: 'https://biomechai.onrender.com/classify',
+  );
 
   String? confirmedExercise;
   double confidence = 0.0;
