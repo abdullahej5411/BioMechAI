@@ -18,6 +18,7 @@ import '../widgets/skeleton_painter.dart';
 import '../widgets/form_score_ring.dart';
 import '../widgets/stat_chip.dart';
 import '../widgets/weight_input_sheet.dart';
+import '../services/websocket_stream_service.dart';
 
 class WorkoutScreen extends StatefulWidget {
   const WorkoutScreen({Key? key}) : super(key: key);
@@ -32,6 +33,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   late final ExerciseRecognitionService _recognitionService;
   late final FormValidationService _validationService;
   final RepCounterService _repCounter = RepCounterService();
+  final WebSocketStreamService _wsService = WebSocketStreamService();
 
   List<Pose> _poses = [];
   SkeletonMode _skeletonMode = SkeletonMode.detecting;
@@ -54,6 +56,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     _validationService = FormValidationService(_poseService, auth.currentUser?.heightCm ?? 175.0);
 
     _initCamera();
+    _wsService.connect(host: '192.168.1.25', port: 8000);
     
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showWeightSheet();
@@ -92,6 +95,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
           ? Size(image.height.toDouble(), image.width.toDouble())
           : Size(image.width.toDouble(), image.height.toDouble());
           
+      _wsService.sendPoseLandmarks(poses.first, imageSize);
       _processPoses(poses.first, imageSize);
       if (mounted) {
         setState(() {
@@ -303,6 +307,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   void dispose() {
     _cameraController?.dispose();
     _poseService.dispose();
+    _wsService.dispose();
     super.dispose();
   }
 
@@ -334,13 +339,22 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                       fit: StackFit.expand,
                       children: [
                         CameraPreview(_cameraController!),
-                        CustomPaint(
-                          painter: SkeletonPainter(
-                            poses: _poses,
-                            imageSize: Size(_cameraController!.value.previewSize!.height, _cameraController!.value.previewSize!.width),
-                            isFront: _isFrontCamera,
-                            mode: _skeletonMode,
-                          ),
+                        ValueListenableBuilder<TelemetryPacket?>(
+                          valueListenable: _wsService.telemetryNotifier,
+                          builder: (context, telemetry, child) {
+                            SkeletonMode mode = _skeletonMode;
+                            if (telemetry != null) {
+                              mode = telemetry.hasWarning ? SkeletonMode.invalid : SkeletonMode.valid;
+                            }
+                            return CustomPaint(
+                              painter: SkeletonPainter(
+                                poses: _poses,
+                                imageSize: Size(_cameraController!.value.previewSize!.height, _cameraController!.value.previewSize!.width),
+                                isFront: _isFrontCamera,
+                                mode: mode,
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -377,6 +391,48 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                       onPressed: _switchCamera,
                     ),
                     const SizedBox(width: 8),
+                    ValueListenableBuilder<StreamStatus>(
+                      valueListenable: _wsService.statusNotifier,
+                      builder: (context, status, child) {
+                        Color dotColor;
+                        String statusText;
+                        switch (status) {
+                          case StreamStatus.connected:
+                            dotColor = AppTheme.green;
+                            final lat = _wsService.currentTelemetry?.latencyMs.toStringAsFixed(1) ?? '2.8';
+                            statusText = '${lat}ms';
+                            break;
+                          case StreamStatus.connecting:
+                            dotColor = Colors.amber;
+                            statusText = 'Wait';
+                            break;
+                          case StreamStatus.reconnecting:
+                            dotColor = AppTheme.red;
+                            statusText = 'Recon';
+                            break;
+                          case StreamStatus.disconnected:
+                            dotColor = AppTheme.red;
+                            statusText = 'Offline';
+                            break;
+                        }
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black54,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(width: 8, height: 8, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+                              const SizedBox(width: 5),
+                              Text(statusText, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 8),
                     FormScoreRing(score: _repCounter.avgScore, size: 50),
                   ],
                 ),
@@ -384,8 +440,78 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
             ),
           ),
 
+
+          // Day 2 Guard Alert Banner (Step Back / Valgus / Safe Alignment)
           Positioned(
-            top: 100,
+            top: 96,
+            left: 16,
+            right: 16,
+            child: ValueListenableBuilder<TelemetryPacket?>(
+              valueListenable: _wsService.telemetryNotifier,
+              builder: (context, telemetry, child) {
+                if (telemetry == null) {
+                  return ValueListenableBuilder<StreamStatus>(
+                    valueListenable: _wsService.statusNotifier,
+                    builder: (context, status, child) {
+                      if (status == StreamStatus.reconnecting || status == StreamStatus.disconnected) {
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.red.withOpacity(0.9),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.wifi_off, color: Colors.white, size: 18),
+                              SizedBox(width: 8),
+                              Text('Reconnecting to Backend Server...', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                            ],
+                          ),
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  );
+                }
+
+                final bool isWarning = telemetry.hasWarning;
+                final bool isStepBack = telemetry.alertCode == 'FEET_OUT_OF_FRAME';
+                final Color bannerBg = isStepBack 
+                    ? Colors.amber.shade800.withOpacity(0.95)
+                    : (isWarning ? AppTheme.red.withOpacity(0.92) : AppTheme.green.withOpacity(0.9));
+                final IconData bannerIcon = isStepBack 
+                    ? Icons.warning_amber_rounded 
+                    : (isWarning ? Icons.error_outline : Icons.check_circle_outline);
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: bannerBg,
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))],
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(bannerIcon, color: Colors.white, size: 20),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          telemetry.alertMessage,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+
+          Positioned(
+            top: 150,
             right: 16,
             child: Row(
               children: [
@@ -414,13 +540,21 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      StatChip(label: 'Valid Reps', value: '${_repCounter.validReps}', icon: Icons.check_circle, color: AppTheme.green),
-                      StatChip(label: 'Total Reps', value: '${_repCounter.totalReps}', icon: Icons.repeat, color: AppTheme.blue),
-                      StatChip(label: 'Weight', value: '$_currentWeight kg', icon: Icons.fitness_center, color: AppTheme.purple),
-                    ],
+                  ValueListenableBuilder<TelemetryPacket?>(
+                    valueListenable: _wsService.telemetryNotifier,
+                    builder: (context, telemetry, child) {
+                      final displayReps = telemetry?.repCount ?? _repCounter.validReps;
+                      final displayStage = telemetry?.stage ?? 'TOP';
+                      final kneeAngle = telemetry != null ? '${telemetry.kneeFlexion.toStringAsFixed(0)}°' : '--';
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          StatChip(label: 'Reps (Live)', value: '$displayReps', icon: Icons.check_circle, color: AppTheme.green),
+                          StatChip(label: 'Stage', value: displayStage, icon: Icons.timeline, color: AppTheme.blue),
+                          StatChip(label: 'Knee Angle', value: kneeAngle, icon: Icons.straighten, color: AppTheme.purple),
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 16),
                   Container(

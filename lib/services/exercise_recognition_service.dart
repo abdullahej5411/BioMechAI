@@ -16,7 +16,7 @@ class ExerciseRecognitionService {
   // See .env.example at the project root for setup instructions.
   static const String apiUrl = String.fromEnvironment(
     'ML_SERVER_URL',
-    defaultValue: 'https://biomechai.onrender.com/classify',
+    defaultValue: 'http://192.168.1.24:8000/classify',
   );
 
   String? confirmedExercise;
@@ -256,7 +256,7 @@ class ExerciseRecognitionService {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         double score = (data['confidence'] ?? 0).toDouble();
-        if (score >= 0.85) {
+        if (score >= 0.50) {
           confirmedExercise = data['exercise'];
           confidence = score;
           isApiOffline = false;

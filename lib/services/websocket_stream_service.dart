@@ -1,0 +1,195 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'dart:ui';
+import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
+
+enum StreamStatus {
+  disconnected,
+  connecting,
+  connected,
+  reconnecting,
+}
+
+class TelemetryPacket {
+  final int frameIdx;
+  final double latencyMs;
+  final String stage;
+  final double kneeFlexion;
+  final double fppaValgus;
+  final int repCount;
+  final Map<String, dynamic>? repEvent;
+  final String posec3dClass;
+  final double posec3dConfidence;
+  final bool hasWarning;
+  final String alertCode;
+  final String alertMessage;
+  final String? voiceCue;
+
+  TelemetryPacket({
+    required this.frameIdx,
+    required this.latencyMs,
+    required this.stage,
+    required this.kneeFlexion,
+    required this.fppaValgus,
+    required this.repCount,
+    this.repEvent,
+    required this.posec3dClass,
+    required this.posec3dConfidence,
+    required this.hasWarning,
+    required this.alertCode,
+    required this.alertMessage,
+    this.voiceCue,
+  });
+
+  factory TelemetryPacket.fromJson(Map<String, dynamic> json) {
+    final alert = (json['form_alert'] ?? json['alert']) as Map<String, dynamic>? ?? {};
+    final posec3d = json['posec3d'] as Map<String, dynamic>? ?? {};
+    return TelemetryPacket(
+      frameIdx: json['frame_idx'] ?? 0,
+      latencyMs: (json['latency_ms'] ?? 0.0).toDouble(),
+      stage: json['stage'] ?? 'TOP',
+      kneeFlexion: (json['knee_flexion'] ?? 180.0).toDouble(),
+      fppaValgus: (json['fppa'] ?? json['fppa_valgus'] ?? 180.0).toDouble(),
+      repCount: json['reps'] ?? json['rep_count'] ?? 0,
+      repEvent: json['rep_event'] as Map<String, dynamic>?,
+      posec3dClass: posec3d['display_name'] ?? json['posec3d_class'] ?? 'Buffering...',
+      posec3dConfidence: (posec3d['confidence'] ?? json['posec3d_confidence'] ?? 0.0).toDouble(),
+      hasWarning: alert['has_warning'] ?? false,
+      alertCode: alert['code'] ?? 'NORMAL_NEUTRAL',
+      alertMessage: alert['message'] ?? 'Form: Normal (Neutral)',
+      voiceCue: alert['voice_cue'],
+    );
+  }
+}
+
+class WebSocketStreamService {
+  WebSocket? _socket;
+  String _host = '192.168.1.25';
+  int _port = 8000;
+  bool _shouldReconnect = false;
+  int _frameIdx = 0;
+
+  final ValueNotifier<StreamStatus> statusNotifier =
+      ValueNotifier<StreamStatus>(StreamStatus.disconnected);
+  final ValueNotifier<TelemetryPacket?> telemetryNotifier =
+      ValueNotifier<TelemetryPacket?>(null);
+
+  StreamStatus get status => statusNotifier.value;
+  TelemetryPacket? get currentTelemetry => telemetryNotifier.value;
+
+  String get streamUrl => 'ws://' + _host + ':' + _port.toString() + '/ws/stream';
+
+  Future<bool> connect({String? host, int? port}) async {
+    if (host != null && host.isNotEmpty) _host = host;
+    if (port != null && port > 0) _port = port;
+
+    _shouldReconnect = true;
+    statusNotifier.value = StreamStatus.connecting;
+
+    try {
+      final wsUrl = streamUrl;
+      debugPrint('[WebSocketStreamService] Connecting to ' + wsUrl + '...');
+      _socket = await WebSocket.connect(wsUrl).timeout(
+        const Duration(seconds: 4),
+      );
+
+      statusNotifier.value = StreamStatus.connected;
+      debugPrint('[WebSocketStreamService] Connected successfully to ' + wsUrl);
+
+      _socket!.listen(
+        (data) {
+          try {
+            if (data is String) {
+              final Map<String, dynamic> json = jsonDecode(data);
+              final packet = TelemetryPacket.fromJson(json);
+              telemetryNotifier.value = packet;
+            }
+          } catch (e) {
+            debugPrint('[WebSocketStreamService] JSON parse error: ' + e.toString());
+          }
+        },
+        onError: (error) {
+          debugPrint('[WebSocketStreamService] Socket error: ' + error.toString());
+          _handleDisconnect();
+        },
+        onDone: () {
+          debugPrint('[WebSocketStreamService] Socket closed by server.');
+          _handleDisconnect();
+        },
+      );
+
+      return true;
+    } catch (e) {
+      debugPrint('[WebSocketStreamService] Connection failed: ' + e.toString());
+      _handleDisconnect();
+      return false;
+    }
+  }
+
+  void _handleDisconnect() {
+    _socket = null;
+    telemetryNotifier.value = null; // Do not freeze stale data per Rule 4
+    if (_shouldReconnect) {
+      statusNotifier.value = StreamStatus.reconnecting;
+      Future.delayed(const Duration(seconds: 2), () {
+        if (_shouldReconnect && statusNotifier.value != StreamStatus.connected) {
+          connect();
+        }
+      });
+    } else {
+      statusNotifier.value = StreamStatus.disconnected;
+    }
+  }
+
+  void sendPoseLandmarks(Pose pose, Size imageSize) {
+    if (_socket == null || status != StreamStatus.connected) return;
+
+    final List<List<double>> points = [];
+    for (int i = 0; i <= 32; i++) {
+      final type = PoseLandmarkType.values.firstWhere(
+        (e) => e.index == i,
+        orElse: () => PoseLandmarkType.nose,
+      );
+      final lm = pose.landmarks[type];
+      if (lm != null) {
+        points.add([
+          lm.x / imageSize.width,
+          lm.y / imageSize.height,
+          lm.z / imageSize.width,
+        ]);
+      } else {
+        points.add([0.0, 0.0, 0.0]);
+      }
+    }
+
+    final payload = jsonEncode({
+      'frame_idx': _frameIdx++,
+      'landmarks': points,
+      'width': imageSize.width.toInt(),
+      'height': imageSize.height.toInt(),
+    });
+
+    try {
+      _socket!.add(payload);
+    } catch (e) {
+      debugPrint('[WebSocketStreamService] Send error: ' + e.toString());
+    }
+  }
+
+  void disconnect() {
+    _shouldReconnect = false;
+    _socket?.close();
+    _socket = null;
+    statusNotifier.value = StreamStatus.disconnected;
+    telemetryNotifier.value = null;
+    _frameIdx = 0;
+  }
+
+  void dispose() {
+    disconnect();
+    statusNotifier.dispose();
+    telemetryNotifier.dispose();
+  }
+}
