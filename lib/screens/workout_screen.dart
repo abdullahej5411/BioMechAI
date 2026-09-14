@@ -229,6 +229,62 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     );
   }
 
+  void _showExercisePickerSheet() {
+    final exercises = [
+      'Squat',
+      'Push-Up',
+      'Jumping Jack',
+      'Lunge',
+      'Bicep Curl',
+      'Plank',
+      'High Knees',
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppTheme.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Select Exercise (or Auto-Detect)',
+                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+            const Divider(color: AppTheme.border, height: 1),
+            ...exercises.map(
+              (ex) => ListTile(
+                title: Text(ex, style: const TextStyle(color: AppTheme.text, fontWeight: FontWeight.w600)),
+                trailing: _recognitionService.confirmedExercise == ex
+                    ? const Icon(Icons.check, color: AppTheme.blue)
+                    : null,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _recognitionService.confirmedExercise = ex;
+                  _startExercise(ex);
+                },
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_awesome, color: AppTheme.blue),
+              title: const Text('Auto-Detect via AI', style: TextStyle(color: AppTheme.blue, fontWeight: FontWeight.bold)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _endCurrentExercise();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _updateCurrentExerciseBlock() {
     if (_currentExerciseBlock != null) {
       _currentExerciseBlock!.totalReps = _repCounter.totalReps;
@@ -381,12 +437,26 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                   icon: const Icon(Icons.close, color: Colors.white, size: 32),
                   onPressed: () => Navigator.pop(context),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(color: AppTheme.bg.withOpacity(0.8), borderRadius: BorderRadius.circular(20)),
-                  child: Text(
-                    _isDetectingNewExercise ? "Detecting..." : "${_recognitionService.confirmedExercise}",
-                    style: const TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold),
+                GestureDetector(
+                  onTap: _showExercisePickerSheet,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.bg.withOpacity(0.85),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppTheme.blue.withOpacity(0.5)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _isDetectingNewExercise ? "Detecting..." : "${_recognitionService.confirmedExercise}",
+                          style: const TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.arrow_drop_down, color: AppTheme.blue, size: 18),
+                      ],
+                    ),
                   ),
                 ),
                 Row(

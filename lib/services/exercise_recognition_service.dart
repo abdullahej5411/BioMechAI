@@ -294,7 +294,7 @@ class ExerciseRecognitionService {
 
     if (_lastMovementTime != null) {
       final diff = DateTime.now().difference(_lastMovementTime!).inSeconds;
-      if (diff >= 5) {
+      if (diff >= 20) {
         exerciseChangeDetected = true;
         _poseService.landmarkBuffer.clear();
         _firstRepDetected = false;
