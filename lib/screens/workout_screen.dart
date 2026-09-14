@@ -1,3 +1,4 @@
+import '../services/voice_coaching_service.dart';
 import '../services/server_config.dart';
 import 'dart:async';
 import 'dart:io';
@@ -47,6 +48,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
 
   bool _isFrontCamera = true;
   bool _isSwitchingCamera = false;
+  final VoiceCoachingService _voiceCoaching = VoiceCoachingService();
 
   @override
   void initState() {
@@ -58,6 +60,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
 
     _initCamera();
     _wsService.connect(host: ServerConfig.host, port: ServerConfig.port);
+    _voiceCoaching.init();
+    _wsService.telemetryNotifier.addListener(_handleVoiceCue);
     
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showWeightSheet();
@@ -373,7 +377,17 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   }
 
   @override
+  void _handleVoiceCue() {
+    final cue = _wsService.telemetryNotifier.value?.voiceCue;
+    if (cue != null && cue.isNotEmpty) {
+      _voiceCoaching.processVoiceCue(cue);
+    }
+  }
+
+  @override
   void dispose() {
+    _wsService.telemetryNotifier.removeListener(_handleVoiceCue);
+    _voiceCoaching.stop();
     _cameraController?.dispose();
     _poseService.dispose();
     _wsService.dispose();

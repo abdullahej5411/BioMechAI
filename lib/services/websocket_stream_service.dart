@@ -66,7 +66,7 @@ class TelemetryPacket {
       hasWarning: alert['has_warning'] ?? false,
       alertCode: alert['code'] ?? 'NORMAL_NEUTRAL',
       alertMessage: alert['message'] ?? 'Form: Normal (Neutral)',
-      voiceCue: alert['voice_cue'],
+      voiceCue: json['voice_cue'] != null ? (json['voice_cue'] is String ? json['voice_cue'] : json['voice_cue']['text']) : null,
     );
   }
 }
