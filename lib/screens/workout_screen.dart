@@ -632,56 +632,61 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ValueListenableBuilder<TelemetryPacket?>(
-                    valueListenable: _wsService.telemetryNotifier,
-                    builder: (context, telemetry, child) {
-                      final displayReps = telemetry?.repCount ?? _repCounter.validReps;
-                      final displayStage = telemetry?.stage ?? 'TOP';
-                      final bool isAngleValid = telemetry != null &&
-                          telemetry.isTrackingValid &&
-                          telemetry.kneeFlexion != null &&
-                          telemetry.kneeFlexion! >= 35.0;
-                      final kneeAngle = isAngleValid ? '${telemetry.kneeFlexion!.toStringAsFixed(0)}°' : '--';
+                  ValueListenableBuilder<StreamStatus>(
+                    valueListenable: _wsService.statusNotifier,
+                    builder: (context, status, _) {
+                      return ValueListenableBuilder<TelemetryPacket?>(
+                        valueListenable: _wsService.telemetryNotifier,
+                        builder: (context, telemetry, child) {
+                          final displayReps = telemetry?.repCount ?? _repCounter.validReps;
+                          final displayStage = telemetry?.stage ?? 'TOP';
+                          final bool isAngleValid = telemetry != null &&
+                              telemetry.isTrackingValid &&
+                              telemetry.kneeFlexion != null &&
+                              telemetry.kneeFlexion! >= 35.0;
+                          final kneeAngle = isAngleValid ? '${telemetry.kneeFlexion!.toStringAsFixed(0)}°' : '--';
 
-                      final bool isDisconnected = _wsService.status == StreamStatus.reconnecting ||
-                          _wsService.status == StreamStatus.disconnected;
-                      final bool isWarning = isDisconnected || (telemetry?.hasWarning ?? false);
-                      final String feedbackMsg = isDisconnected
-                          ? "Reconnecting to Backend Server..."
-                          : (telemetry?.alertMessage ?? "Form: Normal (Neutral)");
-                      final Color feedbackBg = isWarning ? AppTheme.red.withOpacity(0.2) : AppTheme.green.withOpacity(0.2);
-                      final Color feedbackTextColor = isWarning ? AppTheme.red : AppTheme.green;
+                          final bool isDisconnected = status == StreamStatus.reconnecting ||
+                              status == StreamStatus.disconnected;
+                          final bool isWarning = isDisconnected || (telemetry?.hasWarning ?? false);
+                          final String feedbackMsg = isDisconnected
+                              ? "Reconnecting to Backend Server..."
+                              : (telemetry?.alertMessage ?? "Form: Normal (Neutral)");
+                          final Color feedbackBg = isWarning ? AppTheme.red.withOpacity(0.2) : AppTheme.green.withOpacity(0.2);
+                          final Color feedbackTextColor = isWarning ? AppTheme.red : AppTheme.green;
 
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Expanded(child: StatChip(label: 'Reps (Live)', value: '$displayReps', icon: Icons.check_circle, color: AppTheme.green)),
-                              const SizedBox(width: 8),
-                              Expanded(child: StatChip(label: 'Stage', value: displayStage, icon: Icons.timeline, color: AppTheme.blue)),
-                              const SizedBox(width: 8),
-                              Expanded(child: StatChip(label: 'Knee Angle', value: kneeAngle, icon: Icons.straighten, color: AppTheme.purple)),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: feedbackBg,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              feedbackMsg,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: feedbackTextColor,
-                                fontWeight: FontWeight.bold,
+                              Row(
+                                children: [
+                                  Expanded(child: StatChip(label: 'Reps (Live)', value: '$displayReps', icon: Icons.check_circle, color: AppTheme.green)),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: StatChip(label: 'Stage', value: displayStage, icon: Icons.timeline, color: AppTheme.blue)),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: StatChip(label: 'Knee Angle', value: kneeAngle, icon: Icons.straighten, color: AppTheme.purple)),
+                                ],
                               ),
-                            ),
-                          ),
-                        ],
+                              const SizedBox(height: 16),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: feedbackBg,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  feedbackMsg,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: feedbackTextColor,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       );
                     },
                   ),
