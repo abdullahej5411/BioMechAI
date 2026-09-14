@@ -16,8 +16,9 @@ class TelemetryPacket {
   final int frameIdx;
   final double latencyMs;
   final String stage;
-  final double kneeFlexion;
-  final double fppaValgus;
+  final double? kneeFlexion;
+  final double? fppaValgus;
+  final bool isTrackingValid;
   final int repCount;
   final Map<String, dynamic>? repEvent;
   final String posec3dClass;
@@ -31,8 +32,9 @@ class TelemetryPacket {
     required this.frameIdx,
     required this.latencyMs,
     required this.stage,
-    required this.kneeFlexion,
-    required this.fppaValgus,
+    this.kneeFlexion,
+    this.fppaValgus,
+    required this.isTrackingValid,
     required this.repCount,
     this.repEvent,
     required this.posec3dClass,
@@ -46,12 +48,16 @@ class TelemetryPacket {
   factory TelemetryPacket.fromJson(Map<String, dynamic> json) {
     final alert = (json['form_alert'] ?? json['alert']) as Map<String, dynamic>? ?? {};
     final posec3d = json['posec3d'] as Map<String, dynamic>? ?? {};
+    final rawFlex = json['knee_flexion'];
+    final rawFppa = json['fppa'] ?? json['fppa_valgus'];
+    final bool isValid = json['is_tracking_valid'] ?? (!alert.containsKey('has_warning') || !alert['has_warning']);
     return TelemetryPacket(
       frameIdx: json['frame_idx'] ?? 0,
       latencyMs: (json['latency_ms'] ?? 0.0).toDouble(),
       stage: json['stage'] ?? 'TOP',
-      kneeFlexion: (json['knee_flexion'] ?? 180.0).toDouble(),
-      fppaValgus: (json['fppa'] ?? json['fppa_valgus'] ?? 180.0).toDouble(),
+      kneeFlexion: rawFlex != null ? (rawFlex as num).toDouble() : null,
+      fppaValgus: rawFppa != null ? (rawFppa as num).toDouble() : null,
+      isTrackingValid: isValid,
       repCount: json['reps'] ?? json['rep_count'] ?? 0,
       repEvent: json['rep_event'] as Map<String, dynamic>?,
       posec3dClass: posec3d['display_name'] ?? json['posec3d_class'] ?? 'Buffering...',

@@ -156,36 +156,40 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       }
     } else {
       if (_recognitionService.confirmedExercise != null) {
-        
-        final result = _validationService.validate(pose, _recognitionService.confirmedExercise!);
-        
+        // Strict single source of truth: synchronize with backend telemetry
+        final telemetry = _wsService.currentTelemetry;
+        final bool isClean = telemetry != null ? (!telemetry.hasWarning && telemetry.isTrackingValid) : true;
+        final double currentScore = isClean ? 95.0 : 50.0;
+
+        if (mounted && telemetry != null) {
+          final newMode = telemetry.hasWarning ? SkeletonMode.invalid : SkeletonMode.valid;
+          if (_skeletonMode != newMode) {
+            setState(() {
+              _skeletonMode = newMode;
+            });
+          }
+        }
+
         double primaryAngle = _getPrimaryAngle(pose, _recognitionService.confirmedExercise!);
-        bool repCompleted = _repCounter.update(primaryAngle, result.isValid, result.score, _recognitionService.confirmedExercise!);
+        bool repCompleted = _repCounter.update(primaryAngle, isClean, currentScore, _recognitionService.confirmedExercise!);
 
         if (_recognitionService.confirmedExercise == "Plank" && _currentExerciseBlock != null) {
            int secondsHeld = DateTime.now().difference(_currentExerciseBlock!.startTimestamp).inSeconds;
            if (secondsHeld > _repCounter.totalReps) {
               _repCounter.totalReps = secondsHeld;
-              if (result.isValid) _repCounter.validReps = secondsHeld;
-              _repCounter.avgScore = ((_repCounter.avgScore * (secondsHeld - 1)) + result.score) / max(1, secondsHeld);
+              if (isClean) _repCounter.validReps = secondsHeld;
+              _repCounter.avgScore = ((_repCounter.avgScore * (secondsHeld - 1)) + currentScore) / max(1, secondsHeld);
               _updateCurrentExerciseBlock();
            }
-        }
-
-        if (mounted) {
-          setState(() {
-            _skeletonMode = result.isValid ? SkeletonMode.valid : SkeletonMode.invalid;
-            _feedback = result.feedback;
-          });
         }
 
         if (repCompleted) {
           final rep = RepRecord(
             repNumber: _repCounter.totalReps,
             exerciseName: _recognitionService.confirmedExercise!,
-            formScore: result.score,
-            isValid: result.isValid,
-            errorsDetected: result.errors,
+            formScore: currentScore,
+            isValid: isClean,
+            errorsDetected: (telemetry != null && telemetry.hasWarning) ? [telemetry.alertCode] : [],
             primaryAngle: primaryAngle,
             timestamp: DateTime.now(),
             weightUsed: _currentWeight,
@@ -206,7 +210,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     setState(() {
       _isDetectingNewExercise = false;
       _skeletonMode = SkeletonMode.valid;
-      _feedback = "Great $name form! 💪";
+      // Retired legacy feedback
     });
     
     _repCounter.reset();
@@ -545,35 +549,51 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                     builder: (context, telemetry, child) {
                       final displayReps = telemetry?.repCount ?? _repCounter.validReps;
                       final displayStage = telemetry?.stage ?? 'TOP';
-                      final kneeAngle = telemetry != null ? '${telemetry.kneeFlexion.toStringAsFixed(0)}°' : '--';
-                      return Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      final bool isAngleValid = telemetry != null &&
+                          telemetry.isTrackingValid &&
+                          telemetry.kneeFlexion != null &&
+                          telemetry.kneeFlexion! >= 35.0;
+                      final kneeAngle = isAngleValid ? '${telemetry.kneeFlexion!.toStringAsFixed(0)}°' : '--';
+
+                      final bool isWarning = telemetry?.hasWarning ?? false;
+                      final String feedbackMsg = telemetry?.alertMessage ?? 
+                          (_isDetectingNewExercise ? "Detecting exercise..." : "Perform your first rep to begin...");
+                      final Color feedbackBg = isWarning ? AppTheme.red.withOpacity(0.2) : AppTheme.green.withOpacity(0.2);
+                      final Color feedbackTextColor = isWarning ? AppTheme.red : AppTheme.green;
+
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          StatChip(label: 'Reps (Live)', value: '$displayReps', icon: Icons.check_circle, color: AppTheme.green),
-                          StatChip(label: 'Stage', value: displayStage, icon: Icons.timeline, color: AppTheme.blue),
-                          StatChip(label: 'Knee Angle', value: kneeAngle, icon: Icons.straighten, color: AppTheme.purple),
+                          Row(
+                            children: [
+                              Expanded(child: StatChip(label: 'Reps (Live)', value: '$displayReps', icon: Icons.check_circle, color: AppTheme.green)),
+                              const SizedBox(width: 8),
+                              Expanded(child: StatChip(label: 'Stage', value: displayStage, icon: Icons.timeline, color: AppTheme.blue)),
+                              const SizedBox(width: 8),
+                              Expanded(child: StatChip(label: 'Knee Angle', value: kneeAngle, icon: Icons.straighten, color: AppTheme.purple)),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: feedbackBg,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              feedbackMsg,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: feedbackTextColor,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
                         ],
                       );
                     },
                   ),
-                  const SizedBox(height: 16),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: _skeletonMode == SkeletonMode.invalid ? AppTheme.red.withOpacity(0.2) : AppTheme.green.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      _feedback,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: _skeletonMode == SkeletonMode.invalid ? AppTheme.red : AppTheme.green,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
