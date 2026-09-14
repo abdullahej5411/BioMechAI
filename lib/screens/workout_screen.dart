@@ -1,3 +1,4 @@
+import '../services/server_config.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -56,7 +57,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     _validationService = FormValidationService(_poseService, auth.currentUser?.heightCm ?? 175.0);
 
     _initCamera();
-    _wsService.connect(host: '192.168.1.25', port: 8000);
+    _wsService.connect(host: ServerConfig.host, port: ServerConfig.port);
     
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showWeightSheet();
@@ -395,7 +396,15 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                       onPressed: _switchCamera,
                     ),
                     const SizedBox(width: 8),
-                    ValueListenableBuilder<StreamStatus>(
+                    GestureDetector(
+                      onTap: () => ServerConfig.showServerConfigDialog(
+                        context,
+                        onUpdated: () => _wsService.connect(
+                          host: ServerConfig.host,
+                          port: ServerConfig.port,
+                        ),
+                      ),
+                      child: ValueListenableBuilder<StreamStatus>(
                       valueListenable: _wsService.statusNotifier,
                       builder: (context, status, child) {
                         Color dotColor;
@@ -435,6 +444,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                           ),
                         );
                       },
+                    ),
                     ),
                     const SizedBox(width: 8),
                     FormScoreRing(score: _repCounter.avgScore, size: 50),

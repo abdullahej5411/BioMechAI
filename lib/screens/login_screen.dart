@@ -1,3 +1,4 @@
+import '../services/server_config.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
@@ -14,6 +15,14 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _obscurePassword = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<AuthProvider>(context, listen: false).clearError();
+    });
+  }
 
   Future<void> _login() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
@@ -59,13 +68,24 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       backgroundColor: AppTheme.bg,
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
+        child: Stack(
+          children: [
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton(
+                icon: const Icon(Icons.dns, color: AppTheme.blue),
+                tooltip: 'Backend Server IP',
+                onPressed: () => ServerConfig.showServerConfigDialog(context),
+              ),
+            ),
+            Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
                   width: 80,
                   height: 80,
                   decoration: BoxDecoration(
@@ -132,12 +152,17 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 24),
                 TextButton(
-                  onPressed: () => Navigator.pushReplacementNamed(context, AppRoutes.register),
+                  onPressed: () {
+                    Provider.of<AuthProvider>(context, listen: false).clearError();
+                    Navigator.pushReplacementNamed(context, AppRoutes.register);
+                  },
                   child: const Text('Don\'t have an account? Register', style: TextStyle(color: AppTheme.blue)),
                 ),
               ],
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

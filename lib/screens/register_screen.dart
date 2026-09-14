@@ -1,3 +1,4 @@
+import '../services/server_config.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
@@ -12,6 +13,14 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   bool _isTrainer = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<AuthProvider>(context, listen: false).clearError();
+    });
+  }
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
@@ -62,7 +71,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     return Scaffold(
       backgroundColor: AppTheme.bg,
-      appBar: AppBar(title: const Text('Create Account')),
+      appBar: AppBar(
+        title: const Text('Create Account'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.dns, color: AppTheme.blue),
+            tooltip: 'Backend Server IP',
+            onPressed: () => ServerConfig.showServerConfigDialog(context),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -178,7 +196,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 24),
               TextButton(
-                onPressed: () => Navigator.pushReplacementNamed(context, AppRoutes.login),
+                onPressed: () {
+                  Provider.of<AuthProvider>(context, listen: false).clearError();
+                  Navigator.pushReplacementNamed(context, AppRoutes.login);
+                },
                 child: const Text('Already have an account? Login', style: TextStyle(color: AppTheme.blue)),
               ),
             ],

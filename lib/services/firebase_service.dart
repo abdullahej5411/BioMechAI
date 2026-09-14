@@ -12,7 +12,32 @@ class FirebaseService {
   Future<UserModel?> getCurrentUser() async {
     User? user = _auth.currentUser;
     if (user != null) {
-      return await getUserData(user.uid);
+      UserModel? data = await getUserData(user.uid);
+      if (data != null) return data;
+      // Self-heal profile if Firestore document is missing
+      final fallbackUser = UserModel(
+        uid: user.uid,
+        email: user.email ?? '',
+        name: user.displayName?.isNotEmpty == true
+            ? user.displayName!
+            : (user.email != null && user.email!.contains('@')
+                ? user.email!.split('@')[0]
+                : 'Athlete'),
+        heightCm: 175.0,
+        weightKg: 70.0,
+        age: 25,
+        bmi: 22.86,
+        fitnessGoal: 'General Fitness',
+        role: 'user',
+        createdAt: DateTime.now(),
+        streakCount: 0,
+      );
+      try {
+        await _firestore.collection('users').doc(fallbackUser.uid).set(fallbackUser.toMap());
+      } catch (e) {
+        print('[FirebaseService] Firestore save notice: $e');
+      }
+      return fallbackUser;
     }
     return null;
   }
@@ -21,7 +46,30 @@ class FirebaseService {
     try {
       UserCredential cred = await _auth.signInWithEmailAndPassword(email: email, password: password);
       if (cred.user != null) {
-        return await getUserData(cred.user!.uid);
+        UserModel? user = await getUserData(cred.user!.uid);
+        if (user != null) return user;
+        // Self-heal: Auth account existed, but Firestore document was missing/disabled
+        final fallbackUser = UserModel(
+          uid: cred.user!.uid,
+          email: cred.user!.email ?? email,
+          name: cred.user!.displayName?.isNotEmpty == true
+              ? cred.user!.displayName!
+              : (email.contains('@') ? email.split('@')[0] : 'Athlete'),
+          heightCm: 175.0,
+          weightKg: 70.0,
+          age: 25,
+          bmi: 22.86,
+          fitnessGoal: 'General Fitness',
+          role: 'user',
+          createdAt: DateTime.now(),
+          streakCount: 0,
+        );
+        try {
+          await _firestore.collection('users').doc(fallbackUser.uid).set(fallbackUser.toMap());
+        } catch (e) {
+          print('[FirebaseService] Firestore login self-heal notice: $e');
+        }
+        return fallbackUser;
       }
     } catch (e) {
       rethrow;
@@ -42,21 +90,30 @@ class FirebaseService {
     try {
       UserCredential cred = await _auth.createUserWithEmailAndPassword(email: email, password: password);
       if (cred.user != null) {
-        double bmi = weightKg / ((heightCm / 100) * (heightCm / 100));
+        double safeHeight = heightCm > 0 ? heightCm : 170.0;
+        double safeWeight = weightKg > 0 ? weightKg : 70.0;
+        double bmi = safeWeight / ((safeHeight / 100) * (safeHeight / 100));
+        if (bmi.isInfinite || bmi.isNaN) bmi = 22.0;
+
         UserModel newUser = UserModel(
           uid: cred.user!.uid,
           email: email,
-          name: name,
-          heightCm: heightCm,
-          weightKg: weightKg,
-          age: age,
+          name: name.isNotEmpty ? name : (email.contains('@') ? email.split('@')[0] : 'Athlete'),
+          heightCm: safeHeight,
+          weightKg: safeWeight,
+          age: age > 0 ? age : 25,
           bmi: bmi,
           fitnessGoal: fitnessGoal,
           role: role,
           createdAt: DateTime.now(),
           streakCount: 0,
         );
-        await _firestore.collection('users').doc(newUser.uid).set(newUser.toMap());
+        try {
+          await _firestore.collection('users').doc(newUser.uid).set(newUser.toMap());
+        } catch (e) {
+          print('[FirebaseService] Firestore registration notice (API may be disabled): $e');
+          // Auth account was already created. Return newUser to allow continued app access.
+        }
         return newUser;
       }
     } catch (e) {

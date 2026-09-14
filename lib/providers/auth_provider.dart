@@ -33,10 +33,13 @@ class AuthProvider extends ChangeNotifier {
 
   Future<bool> login(String email, String password) async {
     _setLoading(true);
+    _error = null;
     try {
       _currentUser = await _firebaseService.login(email, password);
       if (_currentUser != null) {
         await _firebaseService.updateLastActive(_currentUser!.uid);
+      } else {
+        _error = 'Unable to sign in. Please verify your email and password.';
       }
       _setLoading(false);
       return _currentUser != null;
@@ -58,6 +61,7 @@ class AuthProvider extends ChangeNotifier {
     required String role,
   }) async {
     _setLoading(true);
+    _error = null;
     try {
       _currentUser = await _firebaseService.register(
         email: email,
@@ -69,6 +73,9 @@ class AuthProvider extends ChangeNotifier {
         fitnessGoal: fitnessGoal,
         role: role,
       );
+      if (_currentUser == null) {
+        _error = 'Registration could not be completed. Please try again.';
+      }
       _setLoading(false);
       return _currentUser != null;
     } catch (e) {

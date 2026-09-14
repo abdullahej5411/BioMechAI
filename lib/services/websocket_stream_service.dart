@@ -1,3 +1,4 @@
+import 'server_config.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -72,8 +73,8 @@ class TelemetryPacket {
 
 class WebSocketStreamService {
   WebSocket? _socket;
-  String _host = '192.168.1.25';
-  int _port = 8000;
+  String _host = ServerConfig.host;
+  int _port = ServerConfig.port;
   bool _shouldReconnect = false;
   int _frameIdx = 0;
 
@@ -88,8 +89,8 @@ class WebSocketStreamService {
   String get streamUrl => 'ws://' + _host + ':' + _port.toString() + '/ws/stream';
 
   Future<bool> connect({String? host, int? port}) async {
-    if (host != null && host.isNotEmpty) _host = host;
-    if (port != null && port > 0) _port = port;
+    _host = (host != null && host.isNotEmpty) ? host : ServerConfig.host;
+    _port = (port != null && port > 0) ? port : ServerConfig.port;
 
     _shouldReconnect = true;
     statusNotifier.value = StreamStatus.connecting;
