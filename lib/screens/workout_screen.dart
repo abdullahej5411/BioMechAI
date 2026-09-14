@@ -435,45 +435,55 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
 
           Positioned(
             top: 40,
-            left: 16,
-            right: 16,
+            left: 12,
+            right: 12,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white, size: 32),
+                  padding: const EdgeInsets.all(4),
+                  constraints: const BoxConstraints(),
+                  icon: const Icon(Icons.close, color: Colors.white, size: 26),
                   onPressed: () => Navigator.pop(context),
                 ),
                 GestureDetector(
                   onTap: _showExercisePickerSheet,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
                       color: AppTheme.bg.withOpacity(0.85),
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: AppTheme.blue.withOpacity(0.5)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          _isDetectingNewExercise ? "Detecting..." : "${_recognitionService.confirmedExercise}",
-                          style: const TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 110),
+                          child: Text(
+                            _isDetectingNewExercise ? "Detecting..." : "${_recognitionService.confirmedExercise}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold, fontSize: 13),
+                          ),
                         ),
-                        const SizedBox(width: 4),
-                        const Icon(Icons.arrow_drop_down, color: AppTheme.blue, size: 18),
+                        const SizedBox(width: 2),
+                        const Icon(Icons.arrow_drop_down, color: AppTheme.blue, size: 16),
                       ],
                     ),
                   ),
                 ),
                 Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.cameraswitch, color: Colors.white, size: 28),
+                      padding: const EdgeInsets.all(4),
+                      constraints: const BoxConstraints(),
+                      icon: const Icon(Icons.cameraswitch, color: Colors.white, size: 22),
                       onPressed: _switchCamera,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     GestureDetector(
                       onTap: () => ServerConfig.showServerConfigDialog(
                         context,
@@ -507,16 +517,16 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                             break;
                         }
                         return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                           decoration: BoxDecoration(
                             color: Colors.black54,
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(10),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(width: 8, height: 8, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
-                              const SizedBox(width: 5),
+                              Container(width: 7, height: 7, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+                              const SizedBox(width: 4),
                               Text(statusText, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
                             ],
                           ),
@@ -524,8 +534,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                       },
                     ),
                     ),
-                    const SizedBox(width: 8),
-                    FormScoreRing(score: _repCounter.avgScore, size: 50),
+                    const SizedBox(width: 6),
+                    FormScoreRing(score: _repCounter.avgScore, size: 40),
                   ],
                 ),
               ],
