@@ -89,20 +89,28 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     );
   }
 
+  bool _isProcessingFrame = false;
+
   Future<void> _handleCameraImage(CameraImage image, CameraDescription camera) async {
-    final poses = await _poseService.processFrame(image, camera);
-    if (poses.isNotEmpty) {
-      final Size imageSize = (camera.sensorOrientation == 90 || camera.sensorOrientation == 270)
-          ? Size(image.height.toDouble(), image.width.toDouble())
-          : Size(image.width.toDouble(), image.height.toDouble());
-          
-      _wsService.sendPoseLandmarks(poses.first, imageSize);
-      _processPoses(poses.first, imageSize);
-      if (mounted) {
-        setState(() {
-          _poses = poses;
-        });
+    if (_isProcessingFrame) return; // Drop frame if previous ML inference is in flight
+    _isProcessingFrame = true;
+    try {
+      final poses = await _poseService.processFrame(image, camera);
+      if (poses.isNotEmpty) {
+        final Size imageSize = (camera.sensorOrientation == 90 || camera.sensorOrientation == 270)
+            ? Size(image.height.toDouble(), image.width.toDouble())
+            : Size(image.width.toDouble(), image.height.toDouble());
+            
+        _wsService.sendPoseLandmarks(poses.first, imageSize);
+        _processPoses(poses.first, imageSize);
+        if (mounted) {
+          setState(() {
+            _poses = poses;
+          });
+        }
       }
+    } finally {
+      _isProcessingFrame = false;
     }
   }
 
@@ -113,7 +121,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
 
     _cameraController = CameraController(
       camera,
-      ResolutionPreset.max,
+      ResolutionPreset.medium,
       enableAudio: false,
       imageFormatGroup: Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888,
     );
