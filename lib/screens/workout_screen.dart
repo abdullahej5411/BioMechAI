@@ -643,9 +643,12 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                           telemetry.kneeFlexion! >= 35.0;
                       final kneeAngle = isAngleValid ? '${telemetry.kneeFlexion!.toStringAsFixed(0)}°' : '--';
 
-                      final bool isWarning = telemetry?.hasWarning ?? false;
-                      final String feedbackMsg = telemetry?.alertMessage ?? 
-                          (_isDetectingNewExercise ? "Detecting exercise..." : "Perform your first rep to begin...");
+                      final bool isDisconnected = _wsService.status == StreamStatus.reconnecting ||
+                          _wsService.status == StreamStatus.disconnected;
+                      final bool isWarning = isDisconnected || (telemetry?.hasWarning ?? false);
+                      final String feedbackMsg = isDisconnected
+                          ? "Reconnecting to Backend Server..."
+                          : (telemetry?.alertMessage ?? "Form: Normal (Neutral)");
                       final Color feedbackBg = isWarning ? AppTheme.red.withOpacity(0.2) : AppTheme.green.withOpacity(0.2);
                       final Color feedbackTextColor = isWarning ? AppTheme.red : AppTheme.green;
 
