@@ -165,9 +165,10 @@ class WebSocketStreamService {
           lm.x / imageSize.width,
           lm.y / imageSize.height,
           lm.z / imageSize.width,
+          lm.likelihood,
         ]);
       } else {
-        points.add([0.0, 0.0, 0.0]);
+        points.add([0.0, 0.0, 0.0, 0.0]);
       }
     }
 

@@ -37,7 +37,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   final RepCounterService _repCounter = RepCounterService();
   final WebSocketStreamService _wsService = WebSocketStreamService();
 
-  List<Pose> _poses = [];
+  final ValueNotifier<List<Pose>> _posesNotifier = ValueNotifier<List<Pose>>([]);
   SkeletonMode _skeletonMode = SkeletonMode.detecting;
 
   bool _isDetectingNewExercise = true;
@@ -107,10 +107,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
             
         _wsService.sendPoseLandmarks(poses.first, imageSize);
         _processPoses(poses.first, imageSize);
-        if (mounted) {
-          setState(() {
-            _poses = poses;
-          });
+        _posesNotifier.value = poses;
+      } else {
+        if (_posesNotifier.value.isNotEmpty) {
+          _posesNotifier.value = const [];
         }
       }
     } finally {
@@ -174,13 +174,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
         final bool isClean = telemetry != null ? (!telemetry.hasWarning && telemetry.isTrackingValid) : true;
         final double currentScore = isClean ? 95.0 : 50.0;
 
-        if (mounted && telemetry != null) {
-          final newMode = telemetry.hasWarning ? SkeletonMode.invalid : SkeletonMode.valid;
-          if (_skeletonMode != newMode) {
-            setState(() {
-              _skeletonMode = newMode;
-            });
-          }
+        if (telemetry != null) {
+          _skeletonMode = telemetry.hasWarning ? SkeletonMode.invalid : SkeletonMode.valid;
         }
 
         double primaryAngle = _getPrimaryAngle(pose, _recognitionService.confirmedExercise!);
@@ -387,6 +382,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   @override
   void dispose() {
     _wsService.telemetryNotifier.removeListener(_handleVoiceCue);
+    _posesNotifier.dispose();
     _voiceCoaching.stop();
     _cameraController?.dispose();
     _poseService.dispose();
@@ -422,20 +418,25 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                       fit: StackFit.expand,
                       children: [
                         CameraPreview(_cameraController!),
-                        ValueListenableBuilder<TelemetryPacket?>(
-                          valueListenable: _wsService.telemetryNotifier,
-                          builder: (context, telemetry, child) {
-                            SkeletonMode mode = _skeletonMode;
-                            if (telemetry != null) {
-                              mode = telemetry.hasWarning ? SkeletonMode.invalid : SkeletonMode.valid;
-                            }
-                            return CustomPaint(
-                              painter: SkeletonPainter(
-                                poses: _poses,
-                                imageSize: Size(_cameraController!.value.previewSize!.height, _cameraController!.value.previewSize!.width),
-                                isFront: _isFrontCamera,
-                                mode: mode,
-                              ),
+                        ValueListenableBuilder<List<Pose>>(
+                          valueListenable: _posesNotifier,
+                          builder: (context, poses, _) {
+                            return ValueListenableBuilder<TelemetryPacket?>(
+                              valueListenable: _wsService.telemetryNotifier,
+                              builder: (context, telemetry, _) {
+                                SkeletonMode mode = _skeletonMode;
+                                if (telemetry != null) {
+                                  mode = telemetry.hasWarning ? SkeletonMode.invalid : SkeletonMode.valid;
+                                }
+                                return CustomPaint(
+                                  painter: SkeletonPainter(
+                                    poses: poses,
+                                    imageSize: Size(_cameraController!.value.previewSize!.height, _cameraController!.value.previewSize!.width),
+                                    isFront: _isFrontCamera,
+                                    mode: mode,
+                                  ),
+                                );
+                              },
                             );
                           },
                         ),
