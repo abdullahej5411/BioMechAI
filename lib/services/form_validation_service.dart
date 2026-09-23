@@ -215,33 +215,87 @@ class RepCounterService {
   double avgScore = 0;
   List<dynamic> repHistory = [];
 
-  bool update(double angle, bool isValid, double score, String exercise) {
-    bool repCompleted = false;
-    
-    double downThresh = 120; 
-    double upThresh = 150;   
+  int _framesInDownState = 0;
+  int _framesSinceLastRep = 0;
+  double _prevAngle = 180.0;
+
+  bool update(double? angle, bool isValid, double score, String exercise) {
+    if (angle == null) return false;
+    _framesSinceLastRep++;
+
+    // Velocity spike filter: human limbs cannot rotate > 48° in 33ms
+    if ((angle - _prevAngle).abs() > 48.0 && _prevAngle > 35.0) {
+      angle = _prevAngle;
+    }
+    _prevAngle = angle;
+
+    double downThresh = 120.0; 
+    double upThresh = 148.0;   
     
     if (exercise == 'Jumping Jack') {
-        downThresh = 45; 
-        upThresh = 75;   
-    } else if (exercise == 'Push-Up' || exercise == 'Bicep Curl') {
-        downThresh = 110; 
-        upThresh = 140;   
+      downThresh = 50.0; 
+      upThresh = 80.0;   
+      if (_state == 'up' && angle > upThresh) {
+        _framesInDownState++;
+        if (_framesInDownState >= 2) {
+          _state = 'down';
+        }
+      } else if (_state == 'down' && angle < downThresh) {
+        if (_framesSinceLastRep >= 10) {
+          _state = 'up';
+          _framesInDownState = 0;
+          _framesSinceLastRep = 0;
+          totalReps++;
+          if (isValid) validReps++;
+          avgScore = ((avgScore * (totalReps - 1)) + score) / totalReps;
+          return true;
+        }
+      }
+      return false;
+    } else if (exercise == 'Push-Up') {
+      downThresh = 105.0; 
+      upThresh = 142.0;   
+    } else if (exercise == 'Bicep Curl') {
+      downThresh = 108.0; 
+      upThresh = 140.0;   
+    } else if (exercise == 'Lunge') {
+      downThresh = 118.0;
+      upThresh = 146.0;
+    } else if (exercise == 'High Knees') {
+      downThresh = 112.0;
+      upThresh = 145.0;
     } else if (exercise == 'Plank') {
-        return false; 
+      return false; 
     }
     
+    // Standard flexion exercises (Squat, Lunge, Push-Up, Bicep Curl, High Knees)
     if (_state == 'up' && angle < downThresh) {
-      _state = 'down';
-    } else if (_state == 'down' && angle > upThresh) {
-      _state = 'up';
-      repCompleted = true;
-      totalReps++;
-      if (isValid) validReps++;
-      
-      avgScore = ((avgScore * (totalReps - 1)) + score) / totalReps;
+      _framesInDownState++;
+      // Responsive transition: either 2 frames below threshold or deep inflection reached
+      if (_framesInDownState >= 2 || angle < (downThresh - 8.0)) {
+        _state = 'down';
+      }
+    } else if (_state == 'down') {
+      if (angle < downThresh) {
+        _framesInDownState++;
+      } else if (angle > upThresh) {
+        // Enforce genuine rep cadence (at least 2 frames in bottom/inflection AND cycle >= 10 frames / ~0.33s)
+        if (_framesInDownState >= 2 && _framesSinceLastRep >= 10) {
+          _state = 'up';
+          _framesInDownState = 0;
+          _framesSinceLastRep = 0;
+          totalReps++;
+          if (isValid) validReps++;
+          avgScore = ((avgScore * (totalReps - 1)) + score) / totalReps;
+          return true;
+        } else if (angle > (upThresh + 10.0)) {
+          // Re-extended without sufficient depth hold: reset cleanly
+          _state = 'up';
+          _framesInDownState = 0;
+        }
+      }
     }
-    return repCompleted;
+    return false;
   }
 
   void reset() {
@@ -249,6 +303,9 @@ class RepCounterService {
     totalReps = 0;
     validReps = 0;
     avgScore = 0;
+    _framesInDownState = 0;
+    _framesSinceLastRep = 0;
+    _prevAngle = 180.0;
     repHistory.clear();
   }
 }

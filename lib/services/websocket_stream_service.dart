@@ -150,7 +150,7 @@ class WebSocketStreamService {
     }
   }
 
-  void sendPoseLandmarks(Pose pose, Size imageSize) {
+  void sendPoseLandmarks(Pose pose, Size imageSize, {String? exercise, int? reps}) {
     if (_socket == null || status != StreamStatus.connected) return;
 
     final List<List<double>> points = [];
@@ -177,6 +177,8 @@ class WebSocketStreamService {
       'landmarks': points,
       'width': imageSize.width.toInt(),
       'height': imageSize.height.toInt(),
+      'exercise': exercise ?? 'Detecting',
+      'client_reps': reps ?? 0,
     });
 
     try {

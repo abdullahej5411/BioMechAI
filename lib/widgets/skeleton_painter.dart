@@ -10,6 +10,10 @@ class SkeletonPainter extends CustomPainter {
   final bool isFront;
   final SkeletonMode mode;
 
+  // EMA coordinate smoothing buffer for buttery smooth rendering
+  static final Map<PoseLandmarkType, Offset> _smoothedPoints = {};
+  static DateTime? _lastPaintTime;
+
   SkeletonPainter({
     required this.poses,
     required this.imageSize,
@@ -19,7 +23,16 @@ class SkeletonPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (poses.isEmpty) return;
+    if (poses.isEmpty) {
+      _smoothedPoints.clear();
+      return;
+    }
+
+    final now = DateTime.now();
+    if (_lastPaintTime != null && now.difference(_lastPaintTime!).inMilliseconds > 400) {
+      _smoothedPoints.clear(); // Reset smoothing if athlete was out of frame
+    }
+    _lastPaintTime = now;
 
     final double scaleX = size.width / imageSize.width;
     final double scaleY = size.height / imageSize.height;
@@ -27,55 +40,71 @@ class SkeletonPainter extends CustomPainter {
     Color boneColor;
     switch (mode) {
       case SkeletonMode.detecting:
-        boneColor = const Color(0xFF58A6FF); 
+        boneColor = const Color(0xFF58A6FF);
         break;
       case SkeletonMode.valid:
-        boneColor = const Color(0xFF3FB950); 
+        boneColor = const Color(0xFF3FB950);
         break;
       case SkeletonMode.invalid:
-        boneColor = const Color(0xFFF85149); 
+        boneColor = const Color(0xFFF85149);
         break;
     }
 
     final Paint bonePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.8
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.round
       ..color = boneColor;
 
     final Paint jointPaint = Paint()
       ..style = PaintingStyle.fill
       ..color = Colors.white;
 
+    final Paint jointBorderPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = boneColor;
+
     for (final pose in poses) {
-      
-      for (final pair in kSkeletonPairs) {
-        final lm1 = pose.landmarks[pair[0]];
-        final lm2 = pose.landmarks[pair[1]];
+      // 1. Calculate & smooth all high-confidence landmarks
+      final Map<PoseLandmarkType, Offset> currentFramePoints = {};
 
-        if (lm1 != null && lm2 != null) {
-          double x1 = lm1.x * scaleX;
-          double y1 = lm1.y * scaleY;
-          double x2 = lm2.x * scaleX;
-          double y2 = lm2.y * scaleY;
-
+      pose.landmarks.forEach((type, landmark) {
+        // Strict cluster-rejection: ignore uninitialized or occluded points (< 0.45)
+        if (landmark.likelihood >= 0.45) {
+          double x = landmark.x * scaleX;
+          double y = landmark.y * scaleY;
           if (isFront) {
-            x1 = size.width - x1;
-            x2 = size.width - x2;
+            x = size.width - x;
           }
 
-          canvas.drawLine(Offset(x1, y1), Offset(x2, y2), bonePaint);
+          final Offset target = Offset(x, y);
+          final Offset? prev = _smoothedPoints[type];
+          final Offset smoothed = (prev == null)
+              ? target
+              : Offset(prev.dx * 0.30 + target.dx * 0.70, prev.dy * 0.30 + target.dy * 0.70);
+
+          _smoothedPoints[type] = smoothed;
+          currentFramePoints[type] = smoothed;
+        } else {
+          _smoothedPoints.remove(type);
+        }
+      });
+
+      // 2. Draw bone segments only when both endpoints are confident and smoothed
+      for (final pair in kSkeletonPairs) {
+        final p1 = currentFramePoints[pair[0]];
+        final p2 = currentFramePoints[pair[1]];
+
+        if (p1 != null && p2 != null) {
+          canvas.drawLine(p1, p2, bonePaint);
         }
       }
 
-      pose.landmarks.forEach((_, landmark) {
-        double x = landmark.x * scaleX;
-        double y = landmark.y * scaleY;
-
-        if (isFront) {
-          x = size.width - x;
-        }
-
-        canvas.drawCircle(Offset(x, y), 4.5, jointPaint);
+      // 3. Draw joint dots
+      currentFramePoints.forEach((type, point) {
+        canvas.drawCircle(point, 4.5, jointPaint);
+        canvas.drawCircle(point, 4.5, jointBorderPaint);
       });
     }
   }

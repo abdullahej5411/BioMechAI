@@ -19,12 +19,13 @@ class VoiceCoachingService {
   bool _isInitialized = false;
   bool _isSpeaking = false;
   VoiceCuePriority? _currentPriority;
+  Timer? _watchdogTimer;
 
-  // Client-side debounce safety net per Step 3
+  // Client-side debounce safety net
   String? _lastSpokenCue;
   DateTime? _lastSpokenTime;
   final Duration _safetyCooldown = const Duration(milliseconds: 3500);
-  final Duration _generalCooldown = const Duration(milliseconds: 1500);
+  final Duration _generalCooldown = const Duration(milliseconds: 1200);
 
   Future<void> init() async {
     if (_isInitialized) return;
@@ -39,14 +40,11 @@ class VoiceCoachingService {
       });
 
       _tts.setCompletionHandler(() {
-        _isSpeaking = false;
-        _currentPriority = null;
+        _onSpeechComplete();
       });
 
       _tts.setErrorHandler((msg) {
-        // Fail-safe: fail silently for audio only; visual HUD never affected
-        _isSpeaking = false;
-        _currentPriority = null;
+        _onSpeechComplete();
       });
 
       _isInitialized = true;
@@ -55,16 +53,25 @@ class VoiceCoachingService {
     }
   }
 
+  void _onSpeechComplete() {
+    _watchdogTimer?.cancel();
+    _watchdogTimer = null;
+    _isSpeaking = false;
+    _currentPriority = null;
+  }
+
   VoiceCuePriority _classifyPriority(String cue) {
     final lower = cue.toLowerCase();
     if (lower.contains("push your knees") || lower.contains("step back") || lower.contains("warn")) {
       return VoiceCuePriority.safety;
-    } else if (lower.startsWith("rep")) {
+    } else if (lower.startsWith("rep") || lower.startsWith("starting") || lower.startsWith("resuming")) {
       return VoiceCuePriority.milestone;
     } else {
       return VoiceCuePriority.recovery;
     }
   }
+
+  Future<void> speak(String text) async => processVoiceCue(text);
 
   Future<void> processVoiceCue(String? cueText) async {
     if (cueText == null || cueText.trim().isEmpty) return;
@@ -88,9 +95,20 @@ class VoiceCoachingService {
         try {
           await _tts.stop();
         } catch (_) {}
+        _onSpeechComplete();
       } else {
-        // Lower or equal priority cue is DROPPED while higher/equal is speaking
-        return;
+        // Allow newer rep milestone to update if previous rep is mostly spoken (>800ms)
+        if (priority == VoiceCuePriority.milestone &&
+            _currentPriority == VoiceCuePriority.milestone &&
+            _lastSpokenTime != null &&
+            now.difference(_lastSpokenTime!).inMilliseconds > 800) {
+          try {
+            await _tts.stop();
+          } catch (_) {}
+          _onSpeechComplete();
+        } else {
+          return; // Lower or equal priority cue is DROPPED while higher/equal is speaking
+        }
       }
     }
 
@@ -99,14 +117,22 @@ class VoiceCoachingService {
       _currentPriority = priority;
       _lastSpokenCue = cueText;
       _lastSpokenTime = now;
+
+      // Arm 3.0s watchdog timer: guarantees _isSpeaking never hangs on Android native TTS
+      _watchdogTimer?.cancel();
+      _watchdogTimer = Timer(const Duration(milliseconds: 3000), () {
+        _onSpeechComplete();
+      });
+
       await _tts.speak(cueText);
     } catch (e) {
-      _isSpeaking = false;
-      _currentPriority = null;
+      _onSpeechComplete();
     }
   }
 
   Future<void> stop() async {
+    _watchdogTimer?.cancel();
+    _watchdogTimer = null;
     try {
       await _tts.stop();
     } catch (_) {}

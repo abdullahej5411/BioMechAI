@@ -16,6 +16,7 @@ import 'screens/profile_screen.dart';
 import 'screens/trainer_dashboard_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/forgot_password_screen.dart';
+import 'screens/body_measurement_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,6 +53,7 @@ class BioMechAIApp extends StatelessWidget {
           AppRoutes.trainer: (context) => const TrainerDashboardScreen(),
           AppRoutes.notifications: (context) => const NotificationsScreen(),
           AppRoutes.forgotPassword: (context) => const ForgotPasswordScreen(),
+          AppRoutes.bodyMeasurement: (context) => const BodyMeasurementScreen(),
         },
       ),
     );

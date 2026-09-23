@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import '../utils/app_theme.dart';
 
 class ServerConfig {
-  static const String _defaultHost = '192.168.1.23';
+  static const String _defaultHost = '192.168.1.192';
   static const int _defaultPort = 8000;
   static const String _keyHost = 'backend_server_ip';
   static const String _keyPort = 'backend_server_port';
@@ -101,7 +101,7 @@ class ServerConfig {
                 style: const TextStyle(color: Colors.white),
                 decoration: const InputDecoration(
                   labelText: 'Server IPv4 Address',
-                  hintText: 'e.g. 192.168.1.23',
+                  hintText: 'e.g. 192.168.1.191',
                   prefixIcon: Icon(Icons.wifi, color: AppTheme.blue),
                 ),
               ),

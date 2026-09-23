@@ -8,6 +8,7 @@ import '../widgets/mini_calendar.dart';
 import '../widgets/session_card.dart';
 import '../services/notification_service.dart';
 import 'history_screen.dart';
+import 'body_measurement_screen.dart';
 import 'session_detail_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -151,7 +152,47 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 16),
+                  GestureDetector(
+                    onTap: () => Navigator.pushNamed(context, AppRoutes.bodyMeasurement),
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [AppTheme.blue.withOpacity(0.15), AppTheme.green.withOpacity(0.10)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppTheme.blue.withOpacity(0.35)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppTheme.blue.withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(Icons.monitor_weight_outlined, color: AppTheme.blue, size: 26),
+                          ),
+                          const SizedBox(width: 14),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Body Measurement & Tracking', style: TextStyle(color: AppTheme.text, fontSize: 15, fontWeight: FontWeight.bold)),
+                                SizedBox(height: 3),
+                                Text('Log weight, BMI & transformation progress', style: TextStyle(color: AppTheme.muted, fontSize: 12)),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right, color: AppTheme.muted),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [

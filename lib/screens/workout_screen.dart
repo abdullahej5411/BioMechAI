@@ -50,6 +50,19 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   bool _isSwitchingCamera = false;
   final VoiceCoachingService _voiceCoaching = VoiceCoachingService();
 
+  // Smart Out-of-Frame & Intelligent Resume State
+  String? _lastExerciseName;
+  int _savedReps = 0;
+  int _savedValidReps = 0;
+  double _savedAvgScore = 100.0;
+  DateTime? _outOfFrameStart;
+  bool _isOutOfFramePaused = false;
+  int _outOfFrameStreak = 0;
+  double _lastPrimaryAngle = 180.0;
+  DateTime? _lastOutOfFrameCueTime;
+  // FIX: Manual selection lock — prevents auto-detection from overriding user's explicit choice
+  bool _manuallySelected = false;
+
   @override
   void initState() {
     super.initState();
@@ -105,16 +118,97 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
             ? Size(image.height.toDouble(), image.width.toDouble())
             : Size(image.width.toDouble(), image.height.toDouble());
             
-        _wsService.sendPoseLandmarks(poses.first, imageSize);
-        _processPoses(poses.first, imageSize);
+        final bool isInFrame = _recognitionService.isPersonInFrame(poses.first);
+        if (isInFrame) {
+          _outOfFrameStreak = 0;
+        } else {
+          _outOfFrameStreak++;
+          _handleOutOfFrameTracking();
+        }
+
+        _wsService.sendPoseLandmarks(
+          poses.first, 
+          imageSize, 
+          exercise: _recognitionService.confirmedExercise ?? (_currentExerciseBlock?.exerciseName ?? 'Detecting'),
+          reps: _repCounter.totalReps,
+        );
+        _processPoses(poses.first, imageSize, isInFrame);
         _posesNotifier.value = poses;
       } else {
+        _outOfFrameStreak++;
+        _handleOutOfFrameTracking();
         if (_posesNotifier.value.isNotEmpty) {
           _posesNotifier.value = const [];
         }
       }
     } finally {
       _isProcessingFrame = false;
+    }
+  }
+
+  void _handleOutOfFrameTracking() {
+    if (_outOfFrameStreak >= 15) { // ~0.5s of consecutive missing landmarks
+      final now = DateTime.now();
+
+      // Check for rest break timeout (>= 25 seconds)
+      if (_isOutOfFramePaused && _outOfFrameStart != null) {
+        if (now.difference(_outOfFrameStart!).inSeconds >= 25) {
+          if (_currentExerciseBlock != null && _savedReps > 0) {
+            _updateCurrentExerciseBlock();
+            Provider.of<WorkoutProvider>(context, listen: false).addExerciseBlock(_currentExerciseBlock!);
+          }
+          _currentExerciseBlock = null;
+          _lastExerciseName = null;
+          _savedReps = 0;
+          _savedValidReps = 0;
+          _savedAvgScore = 100.0;
+          _isOutOfFramePaused = false;
+          _recognitionService.reset();
+          if (mounted) {
+            setState(() {
+              _isDetectingNewExercise = true;
+              _skeletonMode = SkeletonMode.detecting;
+              _feedback = "Rest break finished. Ready for next set...";
+            });
+          }
+          return;
+        }
+      }
+
+      if (!_isOutOfFramePaused && _recognitionService.confirmedExercise != null) {
+        _isOutOfFramePaused = true;
+        _outOfFrameStart = now;
+        _lastExerciseName = _recognitionService.confirmedExercise;
+        _savedReps = _repCounter.totalReps;
+        _savedValidReps = _repCounter.validReps;
+        _savedAvgScore = _repCounter.avgScore;
+
+        // FIX: If the athlete MANUALLY selected an exercise, do NOT wipe confirmedExercise.
+        // Only call resetDetection (which clears confirmedExercise) for auto-detected exercises.
+        if (_manuallySelected) {
+          // Partial reset: clear buffers but KEEP confirmedExercise so re-entry snaps to resume
+          _recognitionService.softReset();
+        } else {
+          // Auto-detected exercise: full reset so fresh detection runs on re-entry
+          _recognitionService.resetDetection();
+        }
+
+        if (_lastOutOfFrameCueTime == null || now.difference(_lastOutOfFrameCueTime!).inSeconds >= 12) {
+          _lastOutOfFrameCueTime = now;
+          _voiceCoaching.processVoiceCue("Step back into frame");
+        }
+
+        if (mounted) {
+          setState(() {
+            // Manually locked: keep exercise label visible, skip the "Detecting..." spinner
+            _isDetectingNewExercise = !_manuallySelected;
+            _skeletonMode = SkeletonMode.detecting;
+            _feedback = _manuallySelected
+                ? "Step back — resuming ${_lastExerciseName ?? 'exercise'}..."
+                : "Step back into frame to continue...";
+          });
+        }
+      }
     }
   }
 
@@ -161,15 +255,72 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     });
   }
 
-  void _processPoses(Pose pose, Size imageSize) {
-    if (_isDetectingNewExercise) {
+  void _processPoses(Pose pose, Size imageSize, bool isInFrame) {
+    if (!isInFrame) return;
+
+    if (_isDetectingNewExercise || _isOutOfFramePaused) {
+      // FIX: If athlete manually selected an exercise and stepped out of frame,
+      // skip the full detection pipeline and snap directly to resume the instant they re-enter.
+      if (_manuallySelected && _isOutOfFramePaused && _lastExerciseName != null) {
+        _repCounter.totalReps = _savedReps;
+        _repCounter.validReps = _savedValidReps;
+        _repCounter.avgScore = _savedAvgScore;
+        _recognitionService.confirmedExercise = _lastExerciseName;
+        _recognitionService.lockExercise();
+        _isOutOfFramePaused = false;
+        _isDetectingNewExercise = false;
+        if (mounted) {
+          setState(() {
+            _skeletonMode = SkeletonMode.valid;
+            _feedback = "Resuming ${_lastExerciseName!} (Rep $_savedReps)";
+          });
+        }
+        _voiceCoaching.processVoiceCue("Resuming ${_lastExerciseName!}");
+        return;
+      }
+
       _recognitionService.detectFirstRep(pose, imageSize);
+      
       if (_recognitionService.confirmedExercise != null) {
-        _startExercise(_recognitionService.confirmedExercise!);
+        final detected = _recognitionService.confirmedExercise!;
+
+        if (_isOutOfFramePaused && _lastExerciseName != null && detected == _lastExerciseName) {
+          // --- SMART RESUME: SAME EXERCISE CONTINUES ---
+          _repCounter.totalReps = _savedReps;
+          _repCounter.validReps = _savedValidReps;
+          _repCounter.avgScore = _savedAvgScore;
+          _isOutOfFramePaused = false;
+          _isDetectingNewExercise = false;
+
+          if (mounted) {
+            setState(() {
+              _skeletonMode = SkeletonMode.valid;
+              _feedback = "Resuming $detected (Rep $_savedReps)";
+            });
+          }
+          _voiceCoaching.processVoiceCue("Resuming $detected");
+        } else {
+          // --- NEW EXERCISE DETECTED: ARCHIVE OLD & START AT 0 ---
+          if (_currentExerciseBlock != null && _savedReps > 0) {
+            _updateCurrentExerciseBlock();
+            Provider.of<WorkoutProvider>(context, listen: false).addExerciseBlock(_currentExerciseBlock!);
+          }
+          _isOutOfFramePaused = false;
+          _startExercise(detected);
+          _voiceCoaching.processVoiceCue("Starting $detected");
+        }
+      } else {
+        // Still stabilizing or waiting for intentional movement
+        final status = _recognitionService.currentStatus;
+        if (_feedback != status && mounted) {
+          setState(() {
+            _feedback = status;
+          });
+        }
       }
     } else {
       if (_recognitionService.confirmedExercise != null) {
-        // Strict single source of truth: synchronize with backend telemetry
+        final exerciseName = _recognitionService.confirmedExercise!;
         final telemetry = _wsService.currentTelemetry;
         final bool isClean = telemetry != null ? (!telemetry.hasWarning && telemetry.isTrackingValid) : true;
         final double currentScore = isClean ? 95.0 : 50.0;
@@ -178,10 +329,15 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
           _skeletonMode = telemetry.hasWarning ? SkeletonMode.invalid : SkeletonMode.valid;
         }
 
-        double primaryAngle = _getPrimaryAngle(pose, _recognitionService.confirmedExercise!);
-        bool repCompleted = _repCounter.update(primaryAngle, isClean, currentScore, _recognitionService.confirmedExercise!);
+        double? primaryAngle = _getPrimaryAngle(pose, exerciseName);
+        bool repCompleted = false;
 
-        if (_recognitionService.confirmedExercise == "Plank" && _currentExerciseBlock != null) {
+        if (primaryAngle != null) {
+          _lastPrimaryAngle = primaryAngle;
+          repCompleted = _repCounter.update(primaryAngle, isClean, currentScore, exerciseName);
+        }
+
+        if (exerciseName == "Plank" && _currentExerciseBlock != null) {
            int secondsHeld = DateTime.now().difference(_currentExerciseBlock!.startTimestamp).inSeconds;
            if (secondsHeld > _repCounter.totalReps) {
               _repCounter.totalReps = secondsHeld;
@@ -192,18 +348,26 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
         }
 
         if (repCompleted) {
+          // Direct On-Device TTS Rep Announcement (Milestone Priority 2)
+          _voiceCoaching.processVoiceCue("Rep ${_repCounter.totalReps}");
+
           final rep = RepRecord(
             repNumber: _repCounter.totalReps,
-            exerciseName: _recognitionService.confirmedExercise!,
+            exerciseName: exerciseName,
             formScore: currentScore,
             isValid: isClean,
             errorsDetected: (telemetry != null && telemetry.hasWarning) ? [telemetry.alertCode] : [],
-            primaryAngle: primaryAngle,
+            primaryAngle: primaryAngle ?? _lastPrimaryAngle,
             timestamp: DateTime.now(),
             weightUsed: _currentWeight,
           );
           Provider.of<WorkoutProvider>(context, listen: false).addRep(rep);
           _updateCurrentExerciseBlock();
+
+          // Keep saved reps synchronized in case of sudden out-of-frame
+          _savedReps = _repCounter.totalReps;
+          _savedValidReps = _repCounter.validReps;
+          _savedAvgScore = _repCounter.avgScore;
         }
 
         _recognitionService.detectExerciseChange(pose);
@@ -214,14 +378,21 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     }
   }
 
-  void _startExercise(String name) {
+  void _startExercise(String name, {bool manuallySelected = false}) {
+    // FIX: Track whether this exercise was manually chosen so out-of-frame logic can respect the lock
+    _manuallySelected = manuallySelected;
     setState(() {
       _isDetectingNewExercise = false;
+      _isOutOfFramePaused = false;
       _skeletonMode = SkeletonMode.valid;
-      // Retired legacy feedback
+      _feedback = "Active: $name";
     });
     
     _repCounter.reset();
+    _lastExerciseName = name;
+    _savedReps = 0;
+    _savedValidReps = 0;
+    _savedAvgScore = 100.0;
     
     _currentExerciseBlock = ExerciseBlock(
       exerciseName: name,
@@ -250,46 +421,112 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: AppTheme.card,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'Select Exercise (or Auto-Detect)',
-                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.65,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Select Exercise Mode',
+                      style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: AppTheme.muted, size: 20),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(color: AppTheme.border, height: 1),
-            ...exercises.map(
-              (ex) => ListTile(
-                title: Text(ex, style: const TextStyle(color: AppTheme.text, fontWeight: FontWeight.w600)),
-                trailing: _recognitionService.confirmedExercise == ex
-                    ? const Icon(Icons.check, color: AppTheme.blue)
-                    : null,
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _recognitionService.confirmedExercise = ex;
-                  _startExercise(ex);
-                },
+              const Divider(color: AppTheme.border, height: 1),
+              Expanded(
+                child: ListView(
+                  physics: const BouncingScrollPhysics(),
+                  children: [
+                    // Prominent Auto-Detect via AI at the top
+                    ListTile(
+                      leading: const Icon(Icons.auto_awesome, color: AppTheme.blue),
+                      title: const Text('Auto-Detect via AI', style: TextStyle(color: AppTheme.blue, fontWeight: FontWeight.bold)),
+                      subtitle: const Text('Identifies exercise automatically from your movement', style: TextStyle(color: AppTheme.muted, fontSize: 11)),
+                      trailing: _isDetectingNewExercise ? const Icon(Icons.check_circle, color: AppTheme.blue) : null,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        if (_currentExerciseBlock != null && _repCounter.totalReps > 0) {
+                          _updateCurrentExerciseBlock();
+                          Provider.of<WorkoutProvider>(context, listen: false).addExerciseBlock(_currentExerciseBlock!);
+                        }
+                        _currentExerciseBlock = null;
+                        _lastExerciseName = null;
+                        _savedReps = 0;
+                        _savedValidReps = 0;
+                        _isOutOfFramePaused = false;
+                        _recognitionService.reset();
+                        setState(() {
+                          _isDetectingNewExercise = true;
+                          _manuallySelected = false; // FIX: Release manual lock on explicit auto-detect
+                          _skeletonMode = SkeletonMode.detecting;
+                          _feedback = "Auto-Detect: Stand in position...";
+                        });
+                      },
+                    ),
+                    const Divider(color: AppTheme.border, height: 1),
+                    ...exercises.map(
+                      (ex) => ListTile(
+                        leading: Icon(_getExerciseIcon(ex), color: AppTheme.muted),
+                        title: Text(ex, style: const TextStyle(color: AppTheme.text, fontWeight: FontWeight.w600)),
+                        trailing: (!_isDetectingNewExercise && _recognitionService.confirmedExercise == ex)
+                            ? const Icon(Icons.check, color: AppTheme.green)
+                            : null,
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          // FIX: Manual selection always wins — even if tapping the same exercise
+                          // (user may be re-locking after a confused auto-detect)
+                          if (_currentExerciseBlock != null && _repCounter.totalReps > 0 &&
+                              _recognitionService.confirmedExercise != ex) {
+                            _updateCurrentExerciseBlock();
+                            Provider.of<WorkoutProvider>(context, listen: false).addExerciseBlock(_currentExerciseBlock!);
+                          }
+                          _recognitionService.confirmedExercise = ex;
+                          // Lock so detectFirstRep() never overrides this manual selection
+                          _recognitionService.lockExercise();
+                          _startExercise(ex, manuallySelected: true);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.auto_awesome, color: AppTheme.blue),
-              title: const Text('Auto-Detect via AI', style: TextStyle(color: AppTheme.blue, fontWeight: FontWeight.bold)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _endCurrentExercise();
-              },
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  IconData _getExerciseIcon(String ex) {
+    switch (ex) {
+      case 'Squat':
+      case 'Lunge':
+        return Icons.fitness_center;
+      case 'Push-Up':
+      case 'Plank':
+        return Icons.accessibility_new;
+      case 'Bicep Curl':
+        return Icons.sports_gymnastics;
+      default:
+        return Icons.directions_run;
+    }
   }
 
   void _updateCurrentExerciseBlock() {
@@ -329,33 +566,74 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     }
   }
 
-  double _getPrimaryAngle(Pose pose, String exercise) {
-    if (exercise == "Squat" || exercise == "Lunge" || exercise == "High Knees") {
-      return _poseService.jointAngle(
+  double? _getPrimaryAngle(Pose pose, String exercise) {
+    if (exercise == "Squat" || exercise == "Lunge") {
+      final lAngle = _poseService.jointAngle(
         pose.landmarks[PoseLandmarkType.leftHip],
         pose.landmarks[PoseLandmarkType.leftKnee],
         pose.landmarks[PoseLandmarkType.leftAnkle]
-      ) ?? 180.0;
+      );
+      final rAngle = _poseService.jointAngle(
+        pose.landmarks[PoseLandmarkType.rightHip],
+        pose.landmarks[PoseLandmarkType.rightKnee],
+        pose.landmarks[PoseLandmarkType.rightAnkle]
+      );
+      if (lAngle != null && rAngle != null) return min(lAngle, rAngle);
+      return lAngle ?? rAngle;
     } else if (exercise == "Push-Up" || exercise == "Bicep Curl") {
-      return _poseService.jointAngle(
+      final lElbow = _poseService.jointAngle(
         pose.landmarks[PoseLandmarkType.leftShoulder],
         pose.landmarks[PoseLandmarkType.leftElbow],
         pose.landmarks[PoseLandmarkType.leftWrist]
-      ) ?? 180.0;
+      );
+      final rElbow = _poseService.jointAngle(
+        pose.landmarks[PoseLandmarkType.rightShoulder],
+        pose.landmarks[PoseLandmarkType.rightElbow],
+        pose.landmarks[PoseLandmarkType.rightWrist]
+      );
+      if (lElbow != null && rElbow != null) return min(lElbow, rElbow);
+      return lElbow ?? rElbow;
     } else if (exercise == "Jumping Jack") {
-      return _poseService.jointAngle(
+      final lArm = _poseService.jointAngle(
         pose.landmarks[PoseLandmarkType.leftHip],
         pose.landmarks[PoseLandmarkType.leftShoulder],
         pose.landmarks[PoseLandmarkType.leftWrist]
-      ) ?? 180.0;
+      );
+      final rArm = _poseService.jointAngle(
+        pose.landmarks[PoseLandmarkType.rightHip],
+        pose.landmarks[PoseLandmarkType.rightShoulder],
+        pose.landmarks[PoseLandmarkType.rightWrist]
+      );
+      if (lArm != null && rArm != null) return max(lArm, rArm);
+      return lArm ?? rArm;
+    } else if (exercise == "High Knees") {
+      final lHip = _poseService.jointAngle(
+        pose.landmarks[PoseLandmarkType.leftShoulder],
+        pose.landmarks[PoseLandmarkType.leftHip],
+        pose.landmarks[PoseLandmarkType.leftKnee]
+      );
+      final rHip = _poseService.jointAngle(
+        pose.landmarks[PoseLandmarkType.rightShoulder],
+        pose.landmarks[PoseLandmarkType.rightHip],
+        pose.landmarks[PoseLandmarkType.rightKnee]
+      );
+      if (lHip != null && rHip != null) return min(lHip, rHip);
+      return lHip ?? rHip;
     } else if (exercise == "Plank") {
-      return _poseService.jointAngle(
+      final lAlign = _poseService.jointAngle(
         pose.landmarks[PoseLandmarkType.leftShoulder],
         pose.landmarks[PoseLandmarkType.leftHip],
         pose.landmarks[PoseLandmarkType.leftAnkle]
-      ) ?? 180.0;
+      );
+      final rAlign = _poseService.jointAngle(
+        pose.landmarks[PoseLandmarkType.rightShoulder],
+        pose.landmarks[PoseLandmarkType.rightHip],
+        pose.landmarks[PoseLandmarkType.rightAnkle]
+      );
+      if (lAlign != null && rAlign != null) return min(lAlign, rAlign);
+      return lAlign ?? rAlign;
     }
-    return 180.0;
+    return null;
   }
 
   String _getMuscleGroup(String name) {
@@ -375,6 +653,16 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   void _handleVoiceCue() {
     final cue = _wsService.telemetryNotifier.value?.voiceCue;
     if (cue != null && cue.isNotEmpty) {
+      // If server sends a Rep cue, ignore if local client already announced it
+      if (cue.toLowerCase().startsWith("rep ")) {
+        final parts = cue.split(" ");
+        if (parts.length >= 2) {
+          final repNum = int.tryParse(parts[1]);
+          if (repNum != null && repNum <= _repCounter.totalReps) {
+            return; // Already announced on-device in <50ms!
+          }
+        }
+      }
       _voiceCoaching.processVoiceCue(cue);
     }
   }
@@ -475,12 +763,27 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 110),
-                          child: Text(
-                            _isDetectingNewExercise ? "Detecting..." : "${_recognitionService.confirmedExercise}",
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold, fontSize: 13),
+                          constraints: const BoxConstraints(maxWidth: 120),
+                          child: ValueListenableBuilder<TelemetryPacket?>(
+                            valueListenable: _wsService.telemetryNotifier,
+                            builder: (context, telemetry, _) {
+                              String label;
+                              Color labelColor = AppTheme.text;
+                              if (telemetry != null && !telemetry.isTrackingValid) {
+                                label = "Step in Frame";
+                                labelColor = AppTheme.yellow;
+                              } else if (_isDetectingNewExercise) {
+                                label = "Detecting...";
+                              } else {
+                                label = _recognitionService.confirmedExercise ?? "Detecting...";
+                              }
+                              return Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: labelColor, fontWeight: FontWeight.bold, fontSize: 13),
+                              );
+                            },
                           ),
                         ),
                         const SizedBox(width: 2),
@@ -648,7 +951,9 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
             bottom: 0,
             left: 0,
             right: 0,
-            child: Container(
+            child: SafeArea(
+              top: false,
+              child: Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
                 color: AppTheme.bg.withOpacity(0.95),
@@ -663,20 +968,40 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                       return ValueListenableBuilder<TelemetryPacket?>(
                         valueListenable: _wsService.telemetryNotifier,
                         builder: (context, telemetry, child) {
-                          final displayReps = telemetry?.repCount ?? _repCounter.validReps;
-                          final displayStage = telemetry?.stage ?? 'TOP';
+                          final currentEx = _recognitionService.confirmedExercise ?? (_currentExerciseBlock?.exerciseName ?? '');
+                          final bool isSquatFamily = currentEx.toLowerCase().contains('squat') || currentEx.toLowerCase().contains('lunge');
+
+                          final displayReps = (isSquatFamily && (telemetry?.repCount ?? 0) > 0)
+                              ? telemetry!.repCount
+                              : _repCounter.totalReps;
+
+                          final displayStage = isSquatFamily 
+                              ? (telemetry?.stage ?? 'TOP') 
+                              : (_repCounter.totalReps > 0 ? 'ACTIVE' : 'READY');
+
                           final bool isAngleValid = telemetry != null &&
                               telemetry.isTrackingValid &&
                               telemetry.kneeFlexion != null &&
                               telemetry.kneeFlexion! >= 35.0;
-                          final kneeAngle = isAngleValid ? '${telemetry.kneeFlexion!.toStringAsFixed(0)}°' : '--';
+
+                          final angleText = (isSquatFamily && isAngleValid && telemetry?.kneeFlexion != null)
+                              ? "${telemetry!.kneeFlexion!.toStringAsFixed(0)}\u00B0"
+                              : "${_lastPrimaryAngle.toStringAsFixed(0)}\u00B0";
+
+                          final angleLabel = isSquatFamily
+                              ? 'Knee Angle'
+                              : (currentEx == 'Push-Up' || currentEx == 'Bicep Curl' ? 'Elbow Angle' : 'Joint Angle');
 
                           final bool isDisconnected = status == StreamStatus.reconnecting ||
                               status == StreamStatus.disconnected;
-                          final bool isWarning = isDisconnected || (telemetry?.hasWarning ?? false);
-                          final String feedbackMsg = isDisconnected
+                          final bool isWarning = isDisconnected || (_isOutOfFramePaused) || (telemetry?.hasWarning ?? false);
+                          
+                          String feedbackMsg = isDisconnected
                               ? "Reconnecting to Backend Server..."
-                              : (telemetry?.alertMessage ?? "Form: Normal (Neutral)");
+                              : (_isOutOfFramePaused || _isDetectingNewExercise
+                                  ? _feedback
+                                  : (telemetry?.alertMessage ?? _feedback));
+                                  
                           final Color feedbackBg = isWarning ? AppTheme.red.withOpacity(0.2) : AppTheme.green.withOpacity(0.2);
                           final Color feedbackTextColor = isWarning ? AppTheme.red : AppTheme.green;
 
@@ -689,7 +1014,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                                   const SizedBox(width: 8),
                                   Expanded(child: StatChip(label: 'Stage', value: displayStage, icon: Icons.timeline, color: AppTheme.blue)),
                                   const SizedBox(width: 8),
-                                  Expanded(child: StatChip(label: 'Knee Angle', value: kneeAngle, icon: Icons.straighten, color: AppTheme.purple)),
+                                  Expanded(child: StatChip(label: angleLabel, value: angleText, icon: Icons.straighten, color: AppTheme.purple)),
                                 ],
                               ),
                               const SizedBox(height: 16),
@@ -729,6 +1054,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
               ),
             ),
           ),
+        ),
         ],
       ),
     );

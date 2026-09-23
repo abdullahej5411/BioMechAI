@@ -11,10 +11,6 @@ import 'pose_detection_service.dart';
 class ExerciseRecognitionService {
   final PoseDetectionService _poseService;
 
-  // ML server URL — injected at build time via:
-  //   flutter build apk --dart-define=ML_SERVER_URL=https://your-app.onrender.com/classify
-  // Falls back to the Render deployment URL if not provided.
-  // See .env.example at the project root for setup instructions.
   String get apiUrl => ServerConfig.classifyUrl;
 
   String? confirmedExercise;
@@ -27,6 +23,8 @@ class ExerciseRecognitionService {
   double? _initialKneeAngle;
   double? _initialElbowAngle;
   bool _firstRepDetected = false;
+  int _stableFramedCount = 0;
+  String currentStatus = "Position Yourself in Frame";
 
   DateTime? _lastMovementTime;
 
@@ -38,7 +36,6 @@ class ExerciseRecognitionService {
 
     for (var poses in buffer) {
       if (poses.isEmpty) {
-        
         result.add(List.generate(33, (_) => [0.0, 0.0, 0.0]));
         continue;
       }
@@ -49,7 +46,6 @@ class ExerciseRecognitionService {
         var lmType = PoseLandmarkType.values.firstWhere((e) => e.index == i, orElse: () => PoseLandmarkType.nose);
         var lm = pose.landmarks[lmType];
         if (lm != null) {
-          
           frameData.add([lm.x / imageSize.width, lm.y / imageSize.height, lm.z / imageSize.width]); 
         } else {
           frameData.add([0.0, 0.0, 0.0]);
@@ -65,26 +61,102 @@ class ExerciseRecognitionService {
     return result;
   }
 
-  void detectFirstRep(Pose pose, Size imageSize) {
-    if (_firstRepDetected) return;
+  bool isPersonInFrame(Pose pose) {
+    if (pose.landmarks.isEmpty) return false;
+    final lShoulder = pose.landmarks[PoseLandmarkType.leftShoulder];
+    final rShoulder = pose.landmarks[PoseLandmarkType.rightShoulder];
+    final lHip = pose.landmarks[PoseLandmarkType.leftHip];
+    final rHip = pose.landmarks[PoseLandmarkType.rightHip];
+    final lKnee = pose.landmarks[PoseLandmarkType.leftKnee];
+    final rKnee = pose.landmarks[PoseLandmarkType.rightKnee];
+    final lAnkle = pose.landmarks[PoseLandmarkType.leftAnkle];
+    final rAnkle = pose.landmarks[PoseLandmarkType.rightAnkle];
 
+    bool hasShoulders = (lShoulder != null && lShoulder.likelihood > 0.35) || (rShoulder != null && rShoulder.likelihood > 0.35);
+    bool hasHips = (lHip != null && lHip.likelihood > 0.35) || (rHip != null && rHip.likelihood > 0.35);
+    bool hasKnees = (lKnee != null && lKnee.likelihood > 0.30) || (rKnee != null && rKnee.likelihood > 0.30);
+    bool hasAnkles = (lAnkle != null && lAnkle.likelihood > 0.25) || (rAnkle != null && rAnkle.likelihood > 0.25);
+
+    // Reliable person presence: Torso + at least Knees or Ankles
+    return hasShoulders && hasHips && (hasKnees || hasAnkles);
+  }
+
+  bool _isClassifying = false;
+
+  void resetDetection() {
+    _firstRepDetected = false;
+    _isClassifying = false;
+    confirmedExercise = null;
+    confidence = 0.0;
+    _stableFramedCount = 0;
+    _poseService.landmarkBuffer.clear();
+    currentStatus = "Position Yourself in Frame";
+  }
+
+  /// Soft reset: clears detection buffers but KEEPS confirmedExercise intact.
+  /// Used when a manually-selected exercise needs to survive stepping out of frame.
+  void softReset() {
+    _firstRepDetected = false;
+    _isClassifying = false;
+    _stableFramedCount = 0;
+    _poseService.landmarkBuffer.clear();
+    // confirmedExercise intentionally NOT cleared
+  }
+
+  /// Lock: marks detection as already complete so detectFirstRep() is silenced.
+  /// Used when the user manually picks an exercise from the dropdown.
+  void lockExercise() {
+    _firstRepDetected = true;
+    _isClassifying = false;
+  }
+
+  void detectFirstRep(Pose pose, Size imageSize) {
+    if (_firstRepDetected || _isClassifying) return;
+
+    // Athlete Presence Guard: Reject empty room or phantom noise
+    if (!isPersonInFrame(pose)) {
+      _stableFramedCount = 0;
+      currentStatus = "Step into frame...";
+      return;
+    }
+
+    _stableFramedCount++;
     _updateMovementTime(pose);
 
-    if (_poseService.landmarkBuffer.length >= 90) {
-      _firstRepDetected = true;
-      String localGuess = _runLocalHeuristics();
-      if (localGuess != "Unknown") {
-        confirmedExercise = localGuess;
-        confidence = 0.99; 
-        isApiOffline = false;
-        return;
-      }
+    // 1. Stabilization Guard: wait for athlete to settle in frame (~1.0s / 30 frames)
+    // FIX: Increased from 18 to 30 frames to prevent premature/wrong classification on re-entry
+    if (_stableFramedCount < 30) {
+      currentStatus = "Positioning... Stand Ready";
+      return;
+    }
+
+    // Check if athlete is actively moving
+    String localCheck = _runLocalHeuristics();
+    bool isMoving = (localCheck != "Unknown");
+
+    if (!isMoving && _poseService.landmarkBuffer.length < 40) {
+      currentStatus = "Ready — Start Exercise";
+      return;
+    }
+
+    // 2. Primary Deep Learning Classification: Query Fine-Tuned PoseC3D Model
+    if (_poseService.landmarkBuffer.length >= 38) {
+      currentStatus = "Classifying via Fine-Tuned AI...";
+      _isClassifying = true;
       _triggerClassification("Custom Exercise", imageSize);
     }
   }
 
   String _runLocalHeuristics() {
     if (_poseService.landmarkBuffer.isEmpty) return "Unknown";
+
+    int validAthleteFrames = 0;
+    for (var poses in _poseService.landmarkBuffer) {
+      if (poses.isNotEmpty && isPersonInFrame(poses.first)) {
+        validAthleteFrames++;
+      }
+    }
+    if (validAthleteFrames < 20) return "Unknown";
     
     double minLeftKnee = 180, maxLeftKnee = 0;
     double minRightKnee = 180, maxRightKnee = 0;
@@ -92,18 +164,10 @@ class ExerciseRecognitionService {
     double minRightElbow = 180, maxRightElbow = 0;
     double minLeftHip = 180, maxLeftHip = 0;
     double minRightHip = 180, maxRightHip = 0;
-    double minWristY = 10000, maxWristY = 0;
-    double noseY = 0;
     bool isHorizontal = false;
-    bool bothHipsFlexed = false;
-    bool bothKneesFlexed = false;
-    bool oneHipFlexedOneExtended = false;
-    bool oneKneeFlexedOneExtended = false;
     
     double minLeftArmRaise = 180, maxLeftArmRaise = 0;
     double minRightArmRaise = 180, maxRightArmRaise = 0;
-    
-    double maxAnkleSpreadRatio = 0;
 
     for (var poses in _poseService.landmarkBuffer) {
       if (poses.isEmpty) continue;
@@ -127,37 +191,11 @@ class ExerciseRecognitionService {
       double? rh = _poseService.jointAngle(pose.landmarks[PoseLandmarkType.rightShoulder], pose.landmarks[PoseLandmarkType.rightHip], pose.landmarks[PoseLandmarkType.rightKnee]);
       if (rh != null) { minRightHip = min(minRightHip, rh); maxRightHip = max(maxRightHip, rh); }
 
-      if (lk != null && rk != null && lh != null && rh != null) {
-          if (lh < 130 && rh < 130) bothHipsFlexed = true;
-          if (lk < 130 && rk < 130) bothKneesFlexed = true;
-          if ((lh < 120 && rh > 150) || (rh < 120 && lh > 150)) oneHipFlexedOneExtended = true;
-          if ((lk < 120 && rk > 150) || (rk < 120 && lk > 150)) oneKneeFlexedOneExtended = true;
-      }
-      
-      var la = pose.landmarks[PoseLandmarkType.leftAnkle];
-      var ra = pose.landmarks[PoseLandmarkType.rightAnkle];
-      var ls = pose.landmarks[PoseLandmarkType.leftShoulder];
-      if (la != null && ra != null && ls != null) {
-          double spread = (la.x - ra.x).abs();
-          double heightProxy = (la.y - ls.y).abs();
-          if (heightProxy > 0) {
-              maxAnkleSpreadRatio = max(maxAnkleSpreadRatio, spread / heightProxy);
-          }
-      }
-
       double? lArmRaise = _poseService.jointAngle(pose.landmarks[PoseLandmarkType.leftHip], pose.landmarks[PoseLandmarkType.leftShoulder], pose.landmarks[PoseLandmarkType.leftWrist]);
       if (lArmRaise != null) { minLeftArmRaise = min(minLeftArmRaise, lArmRaise); maxLeftArmRaise = max(maxLeftArmRaise, lArmRaise); }
       
       double? rArmRaise = _poseService.jointAngle(pose.landmarks[PoseLandmarkType.rightHip], pose.landmarks[PoseLandmarkType.rightShoulder], pose.landmarks[PoseLandmarkType.rightWrist]);
       if (rArmRaise != null) { minRightArmRaise = min(minRightArmRaise, rArmRaise); maxRightArmRaise = max(maxRightArmRaise, rArmRaise); }
-
-      var lw = pose.landmarks[PoseLandmarkType.leftWrist];
-      var rw = pose.landmarks[PoseLandmarkType.rightWrist];
-      if (lw != null) { minWristY = min(minWristY, lw.y); maxWristY = max(maxWristY, lw.y); }
-      if (rw != null) { minWristY = min(minWristY, rw.y); maxWristY = max(maxWristY, rw.y); }
-      
-      var n = pose.landmarks[PoseLandmarkType.nose];
-      if (n != null) noseY = n.y;
 
       var lShoulder = pose.landmarks[PoseLandmarkType.leftShoulder];
       var rShoulder = pose.landmarks[PoseLandmarkType.rightShoulder];
@@ -187,49 +225,41 @@ class ExerciseRecognitionService {
     double rightKneeRom = maxRightKnee - minRightKnee;
     double leftElbowRom = maxLeftElbow - minLeftElbow;
     double rightElbowRom = maxRightElbow - minRightElbow;
-    double leftHipRom = maxLeftHip - minLeftHip;
-    double rightHipRom = maxRightHip - minRightHip;
-
-    if (isHorizontal) {
-      
-      if (leftElbowRom > 50 || rightElbowRom > 50) return "Push-Up";
-      return "Plank";
-    }
-
     double leftArmRaiseRom = maxLeftArmRaise - minLeftArmRaise;
     double rightArmRaiseRom = maxRightArmRaise - minRightArmRaise;
 
-    bool kneesRelativelyStraight = (minLeftKnee > 130 && minRightKnee > 130);
-    if (kneesRelativelyStraight) {
-        if ((maxLeftArmRaise > 75 && leftArmRaiseRom > 30) || (maxRightArmRaise > 75 && rightArmRaiseRom > 30)) {
-          return "Jumping Jack";
-        }
+    // Intentional motion guard: Require real movement before classifying
+    bool isMoving = (leftKneeRom > 25 || rightKneeRom > 25 || leftElbowRom > 25 || rightElbowRom > 25 || leftArmRaiseRom > 20 || rightArmRaiseRom > 20 || isHorizontal);
+    if (!isMoving) return "Unknown";
+
+    // 1. Horizontal Body: Push-Up or Plank
+    if (isHorizontal) {
+      if (leftElbowRom > 30 || rightElbowRom > 30) return "Push-Up";
+      return "Plank";
     }
 
-    if (leftElbowRom > 40 || rightElbowRom > 40) {
-      if (leftKneeRom < 25 && rightKneeRom < 25) return "Bicep Curl";
+    // 2. Jumping Jack: Arms raised overhead
+    if ((maxLeftArmRaise > 65 && leftArmRaiseRom > 20) || (maxRightArmRaise > 65 && rightArmRaiseRom > 20)) {
+      return "Jumping Jack";
     }
 
-    if (leftKneeRom > 25 || rightKneeRom > 25 || leftHipRom > 25 || rightHipRom > 25) {
-      if (bothHipsFlexed && bothKneesFlexed) {
-         return "Squat";
-      }
-      
-      if (oneHipFlexedOneExtended) {
-         if (bothKneesFlexed) {
-             return "Lunge";
-         }
-         if (oneKneeFlexedOneExtended || minLeftHip < 110 || minRightHip < 110) {
-             return "High Knees";
-         }
-      }
+    // 3. Bicep Curl: Significant elbow flexion with upright posture
+    if (leftElbowRom > 30 || rightElbowRom > 30) {
+      return "Bicep Curl";
+    }
 
-      if (maxAnkleSpreadRatio > 0.4 && (minLeftKnee < 130 || minRightKnee < 130)) {
-         return "Lunge";
+    // 4. Squat: Genuine deep knee flexion (ROM > 35 deg and depth < 130 deg)
+    if ((leftKneeRom > 35 || rightKneeRom > 35) && (minLeftKnee < 130 || minRightKnee < 130)) {
+      if ((minLeftKnee - minRightKnee).abs() < 30) {
+        return "Squat";
+      } else {
+        return "Lunge";
       }
+    }
 
-      if (bothKneesFlexed && (minLeftKnee - minRightKnee).abs() < 30) return "Squat";
-      if (minLeftHip < 110 || minRightHip < 110) return "High Knees";
+    // 5. High Knees: Hip flexion bringing knee high
+    if (minLeftHip < 115 || minRightHip < 115) {
+      return "High Knees";
     }
 
     return "Unknown";
@@ -249,29 +279,54 @@ class ExerciseRecognitionService {
           'landmarks': landmarks,
           'fps': 30
         }),
-      ).timeout(const Duration(seconds: 45));
+      ).timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         double score = (data['confidence'] ?? 0).toDouble();
-        if (score >= 0.50) {
-          confirmedExercise = data['exercise'];
+        String exercise = data['exercise'] ?? '';
+
+        if (score >= 0.50 && exercise != "Unknown" && exercise != "Waiting for Athlete..." && exercise != "out_of_frame") {
+          confirmedExercise = exercise;
           confidence = score;
           isApiOffline = false;
+          _firstRepDetected = true;
+          currentStatus = "Active: $exercise";
         } else {
-          
-          _poseService.landmarkBuffer.clear();
-          _firstRepDetected = false;
+          // If confidence is low, fall back to local kinematics verification
+          final localGuess = _runLocalHeuristics();
+          if (localGuess != "Unknown") {
+            confirmedExercise = localGuess;
+            confidence = 0.85;
+            isApiOffline = false;
+            _firstRepDetected = true;
+            currentStatus = "Active: $localGuess";
+          } else {
+            currentStatus = "Ready — Continue Movement";
+          }
         }
       } else {
-        
-        _poseService.landmarkBuffer.clear();
-        _firstRepDetected = false;
+        // HTTP error from server: fall back to local kinematics
+        _fallbackToLocalHeuristics();
       }
     } catch (e) {
-      
-      _poseService.landmarkBuffer.clear();
-      _firstRepDetected = false;
+      // Server offline/unreachable: emergency offline shield
+      _fallbackToLocalHeuristics(isOffline: true);
+    } finally {
+      _isClassifying = false;
+    }
+  }
+
+  void _fallbackToLocalHeuristics({bool isOffline = false}) {
+    final localGuess = _runLocalHeuristics();
+    if (localGuess != "Unknown") {
+      confirmedExercise = localGuess;
+      confidence = 0.85;
+      isApiOffline = isOffline;
+      _firstRepDetected = true;
+      currentStatus = isOffline ? "Active: $localGuess (Offline)" : "Active: $localGuess";
+    } else {
+      currentStatus = "Ready — Start Exercise";
     }
   }
 
@@ -279,14 +334,7 @@ class ExerciseRecognitionService {
     try {
       http.get(Uri.parse(apiUrl.replaceAll('/classify', '/health'))).timeout(const Duration(seconds: 5)).catchError((_) => http.Response('', 500));
     } catch (e) {
-      
     }
-  }
-
-  void _useFallbackDetection(String heuristicFallback) {
-    isApiOffline = true;
-    confirmedExercise = heuristicFallback;
-    confidence = 0.85;
   }
 
   void detectExerciseChange(Pose pose) {
@@ -294,23 +342,18 @@ class ExerciseRecognitionService {
 
     if (_lastMovementTime != null) {
       final diff = DateTime.now().difference(_lastMovementTime!).inSeconds;
-      if (diff >= 20) {
+      if (diff >= 25) {
         exerciseChangeDetected = true;
-        _poseService.landmarkBuffer.clear();
-        _firstRepDetected = false;
-        _initialKneeAngle = null;
-        _initialElbowAngle = null;
-        confirmedExercise = null;
+        resetDetection();
+        currentStatus = "Rest Finished — Ready for Next Set";
         _lastMovementTime = DateTime.now(); 
       }
     }
   }
 
   void _updateMovementTime(Pose pose) {
-    
     var nose = pose.landmarks[PoseLandmarkType.nose];
     if (nose != null) {
-       
        _lastMovementTime = DateTime.now();
     }
   }
@@ -318,13 +361,8 @@ class ExerciseRecognitionService {
   void reset() {
     pingAPI(); 
     exerciseTimeline.clear();
-    _poseService.landmarkBuffer.clear();
-    confirmedExercise = null;
-    confidence = 0.0;
+    resetDetection();
     exerciseChangeDetected = false;
-    _firstRepDetected = false;
-    _initialKneeAngle = null;
-    _initialElbowAngle = null;
     _lastMovementTime = null;
   }
 }
