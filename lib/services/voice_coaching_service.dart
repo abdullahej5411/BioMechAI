@@ -62,7 +62,18 @@ class VoiceCoachingService {
 
   VoiceCuePriority _classifyPriority(String cue) {
     final lower = cue.toLowerCase();
-    if (lower.contains("push your knees") || lower.contains("step back") || lower.contains("warn")) {
+    if (lower.contains("push your knees") ||
+        lower.contains("step back") ||
+        lower.contains("warn") ||
+        lower.contains("tighten your core") ||
+        lower.contains("lift your hips") ||
+        lower.contains("tuck your elbows") ||
+        lower.contains("pin your elbows") ||
+        lower.contains("keep your back straight") ||
+        lower.contains("stand tall") ||
+        lower.contains("lower your hips") ||
+        lower.contains("drive your knees") ||
+        lower.contains("torso upright")) {
       return VoiceCuePriority.safety;
     } else if (lower.startsWith("rep") || lower.startsWith("starting") || lower.startsWith("resuming")) {
       return VoiceCuePriority.milestone;
