@@ -274,7 +274,10 @@ class ExerciseRecognitionService {
     try {
       final response = await http.post(
         Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true',
+        },
         body: jsonEncode({
           'landmarks': landmarks,
           'fps': 30
@@ -332,7 +335,7 @@ class ExerciseRecognitionService {
 
   void pingAPI() {
     try {
-      http.get(Uri.parse(apiUrl.replaceAll('/classify', '/health'))).timeout(const Duration(seconds: 5)).catchError((_) => http.Response('', 500));
+      http.get(Uri.parse(apiUrl.replaceAll('/classify', '/health')), headers: {'ngrok-skip-browser-warning': 'true'}).timeout(const Duration(seconds: 5)).catchError((_) => http.Response('', 500));
     } catch (e) {
     }
   }

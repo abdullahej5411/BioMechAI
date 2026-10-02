@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import '../utils/app_theme.dart';
 
 class ServerConfig {
-  static const String _defaultHost = '192.168.1.192';
+  static const String _defaultHost = 'persevere-kindred-tasty.ngrok-free.dev';
   static const int _defaultPort = 8000;
   static const String _keyHost = 'backend_server_ip';
   static const String _keyPort = 'backend_server_port';
@@ -16,19 +16,52 @@ class ServerConfig {
 
   static String get host => _host;
   static int get port => _port;
-  static String get baseUrl => 'http://$_host:$_port';
-  static String get wsStreamUrl => 'ws://$_host:$_port/ws/stream';
-  static String get classifyUrl => 'http://$_host:$_port/classify';
-  static String get healthUrl => 'http://$_host:$_port/health';
+
+  static bool get isTunnel {
+    final h = _host.toLowerCase();
+    return h.contains('.dev') ||
+        h.contains('.app') ||
+        h.contains('.ngrok') ||
+        h.contains('ngrok') ||
+        h.contains('hf.space') ||
+        h.contains('huggingface.co');
+  }
+
+  static String get cleanHost {
+    var h = _host.trim();
+    h = h.replaceFirst(RegExp(r'^https?:\/\/'), '');
+    if (h.contains('/')) {
+      h = h.split('/')[0];
+    }
+    if (h.contains(':')) {
+      h = h.split(':')[0];
+    }
+    return h;
+  }
+
+  static String get baseUrl =>
+      isTunnel ? 'https://$cleanHost' : 'http://$_host:$_port';
+
+  static String get wsStreamUrl =>
+      isTunnel ? 'wss://$cleanHost/ws/stream' : 'ws://$_host:$_port/ws/stream';
+
+  static String get classifyUrl => '$baseUrl/classify';
+  static String get healthUrl => '$baseUrl/health';
 
   static Future<void> init() async {
     if (_isInitialized) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      _host = prefs.getString(_keyHost) ?? _defaultHost;
+      final savedHost = prefs.getString(_keyHost);
+      // Automatically migrate legacy local IP to the permanent cloud tunnel
+      if (savedHost == null || savedHost == '192.168.1.192' || savedHost.trim().isEmpty) {
+        _host = _defaultHost;
+      } else {
+        _host = savedHost;
+      }
       _port = prefs.getInt(_keyPort) ?? _defaultPort;
       _isInitialized = true;
-      print('[ServerConfig] Initialized with backend: $_host:$_port');
+      print('[ServerConfig] Initialized with backend: $_host:$_port (baseUrl: $baseUrl)');
     } catch (e) {
       print('[ServerConfig] Error initializing SharedPreferences: $e');
       _host = _defaultHost;
@@ -43,18 +76,28 @@ class ServerConfig {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_keyHost, _host);
       await prefs.setInt(_keyPort, _port);
-      print('[ServerConfig] Updated backend to: $_host:$_port');
+      print('[ServerConfig] Updated backend to: $_host:$_port (baseUrl: $baseUrl)');
     } catch (e) {
       print('[ServerConfig] Error saving config: $e');
     }
   }
 
   static Future<bool> testConnection([String? testHost, int? testPort]) async {
-    final h = testHost ?? _host;
+    final h = (testHost ?? _host).trim();
     final p = testPort ?? _port;
-    final uri = Uri.parse('http://$h:$p/health');
+    final cleanH = h.replaceFirst(RegExp(r'^https?:\/\/'), '').split('/')[0].split(':')[0];
+    final isTun = cleanH.contains('.dev') ||
+        cleanH.contains('.app') ||
+        cleanH.contains('.ngrok') ||
+        cleanH.contains('ngrok') ||
+        cleanH.contains('hf.space');
+
+    final testUri = Uri.parse(isTun ? 'https://$cleanH/health' : 'http://$cleanH:$p/health');
+
     try {
-      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      final response = await http.get(testUri, headers: {
+        'ngrok-skip-browser-warning': 'true',
+      }).timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -84,7 +127,7 @@ class ServerConfig {
             children: [
               Icon(Icons.dns, color: AppTheme.blue),
               SizedBox(width: 8),
-              Text('Backend Server IP', style: TextStyle(color: Colors.white, fontSize: 18)),
+              Text('Backend Server Connection', style: TextStyle(color: Colors.white, fontSize: 18)),
             ],
           ),
           content: Column(
@@ -92,7 +135,7 @@ class ServerConfig {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Enter the IP address of your laptop/PC running the BioMechAI server:',
+                'Enter the server domain (or local IPv4 address) running BioMechAI:',
                 style: TextStyle(color: AppTheme.muted, fontSize: 13),
               ),
               const SizedBox(height: 16),
@@ -100,9 +143,9 @@ class ServerConfig {
                 controller: hostCtrl,
                 style: const TextStyle(color: Colors.white),
                 decoration: const InputDecoration(
-                  labelText: 'Server IPv4 Address',
-                  hintText: 'e.g. 192.168.1.191',
-                  prefixIcon: Icon(Icons.wifi, color: AppTheme.blue),
+                  labelText: 'Server Domain / IP',
+                  hintText: 'e.g. persevere-kindred-tasty.ngrok-free.dev',
+                  prefixIcon: Icon(Icons.cloud_outlined, color: AppTheme.blue),
                 ),
               ),
               const SizedBox(height: 12),
@@ -111,7 +154,7 @@ class ServerConfig {
                 keyboardType: TextInputType.number,
                 style: const TextStyle(color: Colors.white),
                 decoration: const InputDecoration(
-                  labelText: 'Port',
+                  labelText: 'Port (for local IP only)',
                   hintText: '8000',
                   prefixIcon: Icon(Icons.numbers, color: AppTheme.blue),
                 ),
@@ -159,7 +202,7 @@ class ServerConfig {
                           statusMessage = 'Connected! Server is reachable.';
                           statusColor = AppTheme.green;
                         } else {
-                          statusMessage = 'Failed to connect. Check Wi-Fi & IP.';
+                          statusMessage = 'Failed to connect. Check tunnel or IP.';
                           statusColor = AppTheme.red;
                         }
                       });

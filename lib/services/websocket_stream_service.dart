@@ -86,7 +86,18 @@ class WebSocketStreamService {
   StreamStatus get status => statusNotifier.value;
   TelemetryPacket? get currentTelemetry => telemetryNotifier.value;
 
-  String get streamUrl => 'ws://' + _host + ':' + _port.toString() + '/ws/stream';
+  String get streamUrl {
+    final cleanH = _host.replaceFirst(RegExp(r'^https?:\/\/'), '').split('/')[0].split(':')[0];
+    final isTun = cleanH.contains('.dev') ||
+        cleanH.contains('.app') ||
+        cleanH.contains('.ngrok') ||
+        cleanH.contains('ngrok') ||
+        cleanH.contains('hf.space');
+    if (isTun) {
+      return 'wss://$cleanH/ws/stream';
+    }
+    return 'ws://$_host:$_port/ws/stream';
+  }
 
   Future<bool> connect({String? host, int? port}) async {
     _host = (host != null && host.isNotEmpty) ? host : ServerConfig.host;
