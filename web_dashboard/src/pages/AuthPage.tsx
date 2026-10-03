@@ -117,17 +117,14 @@ export default function AuthPage() {
         <div className="glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl relative border border-white/10">
           
           <div className="flex flex-col items-center mb-6">
-            <div className="w-20 h-20 rounded-full bg-[#090b10] flex items-center justify-center shadow-[0_0_25px_rgba(0,243,255,0.35)] mb-3 overflow-hidden border-2 border-[#00f3ff]/30">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#090b10] flex items-center justify-center shadow-[0_0_25px_rgba(0,243,255,0.35)] mb-3 overflow-hidden border-2 border-[#00f3ff]/30">
               <img src="/logo.png" alt="BioMechAI Logo" className="w-full h-full object-cover scale-[1.05]" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-wider text-white mb-2">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-wider text-white">
               BioMech<span className="text-[#00f3ff]">AI</span>
             </h1>
-            <h2 className="text-lg font-medium text-gray-300">
-              {isLogin ? 'Welcome Back' : 'Create Account'}
-            </h2>
-            <p className="text-gray-400 mt-1 text-xs sm:text-sm text-center">
-              {isLogin ? 'Enter your credentials to access the coaching portal' : 'Choose your role to get started with BioMechAI'}
+            <p className="text-gray-400 mt-1 text-xs sm:text-sm text-center font-medium">
+              {isLogin ? 'Sign in to your portal' : 'Create your account'}
             </p>
           </div>
 
@@ -149,8 +146,10 @@ export default function AuthPage() {
               {!isLogin && (
                 <>
                   {/* Role Selector Segment */}
-                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="space-y-1.5">
-                    <label className="text-xs font-medium text-gray-400 block px-1">Sign Up As</label>
+                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="space-y-2">
+                    <label className="text-xs font-semibold text-gray-400 block text-center uppercase tracking-wider">
+                      Sign Up As
+                    </label>
                     <div className="grid grid-cols-2 gap-2 p-1 bg-black/40 border border-white/10 rounded-xl">
                       <button
                         type="button"
