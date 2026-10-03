@@ -4,13 +4,12 @@ import { getAuth } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyBlhY78jXwjcdT-IvPmLqo684dXgiIeXjE",
-  appId: "1:549717601795:web:c06be789c2f57541fc6836",
-  messagingSenderId: "549717601795",
-  projectId: "biomechai",
-  authDomain: "biomechai.firebaseapp.com",
-  storageBucket: "biomechai.firebasestorage.app",
-  measurementId: "G-C1WY3E6C0Y"
+  apiKey: "AIzaSyAmmCgKHoiAAbPFoCCcdJ16cqiCGycFr2M",
+  appId: "1:479596177740:web:227d4ff82320ae6b7487e9",
+  messagingSenderId: "479596177740",
+  projectId: "biomechai-fitness",
+  authDomain: "biomechai-fitness.firebaseapp.com",
+  storageBucket: "biomechai-fitness.firebasestorage.app",
 };
 
 const app = initializeApp(firebaseConfig);
