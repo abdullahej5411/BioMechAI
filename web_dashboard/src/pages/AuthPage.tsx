@@ -4,7 +4,7 @@ import { auth, db } from '../firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mail, Lock, User, ArrowRight } from 'lucide-react';
+import { Mail, Lock, User, ArrowRight, Shield, Activity } from 'lucide-react';
 
 export default function AuthPage() {
   const [isLogin, setIsLogin] = useState(true);
@@ -12,6 +12,7 @@ export default function AuthPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [role, setRole] = useState<'trainer' | 'user'>('trainer');
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +34,7 @@ export default function AuthPage() {
         await setDoc(doc(db, 'users', cred.user.uid), {
           email,
           name,
-          role: 'user', // default new signups to user
+          role, // user-selected: 'trainer' or 'user'
           createdAt: serverTimestamp()
         });
         navigate('/');
@@ -90,10 +91,40 @@ export default function AuthPage() {
           <form onSubmit={handleSubmit} className="space-y-5">
             <AnimatePresence>
               {!isLogin && (
-                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="relative">
-                  <User className="absolute left-4 top-3.5 text-gray-400" size={20} />
-                  <input type="text" placeholder="Full Name" value={name} onChange={e => setName(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-12 pr-4 text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" required />
-                </motion.div>
+                <>
+                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="space-y-1.5">
+                    <label className="text-xs font-medium text-gray-400 block px-1">Sign Up As</label>
+                    <div className="grid grid-cols-2 gap-2 p-1 bg-black/40 border border-white/10 rounded-xl">
+                      <button
+                        type="button"
+                        onClick={() => setRole('trainer')}
+                        className={`py-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                          role === 'trainer'
+                            ? 'bg-[#00f3ff] text-black font-semibold shadow-[0_0_15px_rgba(0,243,255,0.35)]'
+                            : 'text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        <Shield size={16} /> Coach / Trainer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRole('user')}
+                        className={`py-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                          role === 'user'
+                            ? 'bg-[#00f3ff] text-black font-semibold shadow-[0_0_15px_rgba(0,243,255,0.35)]'
+                            : 'text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        <Activity size={16} /> Athlete
+                      </button>
+                    </div>
+                  </motion.div>
+
+                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="relative">
+                    <User className="absolute left-4 top-3.5 text-gray-400" size={20} />
+                    <input type="text" placeholder="Full Name" value={name} onChange={e => setName(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-12 pr-4 text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" required />
+                  </motion.div>
+                </>
               )}
             </AnimatePresence>
 
