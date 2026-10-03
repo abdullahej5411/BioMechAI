@@ -20,7 +20,9 @@ class ExerciseRecognitionService {
   bool exerciseChangeDetected = false;
   List<ExerciseBlock> exerciseTimeline = [];
 
+  // ignore: unused_field
   double? _initialKneeAngle;
+  // ignore: unused_field
   double? _initialElbowAngle;
   bool _firstRepDetected = false;
   int _stableFramedCount = 0;

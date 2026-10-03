@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/workout_session_model.dart';
 import '../utils/app_theme.dart';
@@ -91,7 +91,7 @@ class SessionDetailScreen extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 16)),
-        Text(value, style: const TextStyle(color: AppTheme.text, fontSize: 16, fontWeight: FontWeight.bold)),
+        Flexible(child: Text(value, textAlign: TextAlign.end, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.text, fontSize: 16, fontWeight: FontWeight.bold))),
       ],
     );
   }

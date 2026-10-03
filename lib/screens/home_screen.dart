@@ -8,7 +8,6 @@ import '../widgets/mini_calendar.dart';
 import '../widgets/session_card.dart';
 import '../services/notification_service.dart';
 import 'history_screen.dart';
-import 'body_measurement_screen.dart';
 import 'session_detail_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -66,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       backgroundColor: AppTheme.bg,
       appBar: AppBar(
-        title: Text('Hello ${user.name.split(' ').first} 👋'),
+        title: Text('Hello, ${user.name.split(' ').first}!'),
         actions: [
           IconButton(
             icon: const Icon(Icons.notifications_active),
@@ -244,9 +243,9 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           Icon(icon, color: color, size: 24),
           const SizedBox(height: 8),
-          Text(value, style: const TextStyle(color: AppTheme.text, fontSize: 22, fontWeight: FontWeight.bold)),
+          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.text, fontSize: 22, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
-          Text(title, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+          Text(title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w600)),
         ],
       ),
     );

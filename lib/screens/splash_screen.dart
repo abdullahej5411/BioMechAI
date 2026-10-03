@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../utils/app_theme.dart';
@@ -33,6 +33,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     final auth = Provider.of<AuthProvider>(context, listen: false);
     
     await Future.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
     
     if (auth.isAuthenticated) {
       if (auth.currentUser?.role == 'trainer') {

@@ -1,3 +1,4 @@
+// ignore_for_file: unnecessary_non_null_assertion
 import '../services/voice_coaching_service.dart';
 import '../services/server_config.dart';
 import 'dart:async';
@@ -12,7 +13,6 @@ import '../providers/workout_provider.dart';
 import '../services/pose_detection_service.dart';
 import '../services/exercise_recognition_service.dart';
 import '../services/form_validation_service.dart';
-import '../services/video_recording_service.dart';
 import '../models/exercise_block.dart';
 import '../models/rep_record.dart';
 import '../utils/app_theme.dart';
@@ -33,6 +33,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   CameraController? _cameraController;
   final PoseDetectionService _poseService = PoseDetectionService();
   late final ExerciseRecognitionService _recognitionService;
+  // ignore: unused_field
   late final FormValidationService _validationService;
   final RepCounterService _repCounter = RepCounterService();
   final WebSocketStreamService _wsService = WebSocketStreamService();
@@ -649,7 +650,6 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     }
   }
 
-  @override
   void _handleVoiceCue() {
     final cue = _wsService.telemetryNotifier.value?.voiceCue;
     if (cue != null && cue.isNotEmpty) {
@@ -984,7 +984,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                               telemetry.kneeFlexion != null &&
                               telemetry.kneeFlexion! >= 35.0;
 
-                          final angleText = (isSquatFamily && isAngleValid && telemetry?.kneeFlexion != null)
+                          final angleText = (isSquatFamily && isAngleValid)
                               ? "${telemetry!.kneeFlexion!.toStringAsFixed(0)}\u00B0"
                               : "${_lastPrimaryAngle.toStringAsFixed(0)}\u00B0";
 

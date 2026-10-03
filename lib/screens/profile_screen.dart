@@ -19,6 +19,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final ImagePicker _picker = ImagePicker();
 
   Future<void> _pickAndUploadImage(String uid) async {
+    // Capture auth ref before any async gaps (BuildContext safety)
+    final auth = Provider.of<AuthProvider>(context, listen: false);
     try {
       final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
       if (image == null) return;
@@ -34,7 +36,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         'profilePhotoUrl': downloadUrl,
       });
 
-      final auth = Provider.of<AuthProvider>(context, listen: false);
       await auth.reloadUser();
 
       if (mounted) {
@@ -147,7 +148,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 16)),
-          Text(value, style: const TextStyle(color: AppTheme.text, fontSize: 16, fontWeight: FontWeight.w600)),
+          Flexible(child: Text(value, textAlign: TextAlign.end, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.text, fontSize: 16, fontWeight: FontWeight.w600))),
         ],
       ),
     );

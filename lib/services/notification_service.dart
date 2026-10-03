@@ -72,7 +72,7 @@ class NotificationService {
         .listen((snapshot) {
       
       for (var change in snapshot.docChanges) {
-        final data = change.doc.data() as Map<String, dynamic>?;
+        final data = change.doc.data();
         if (data == null) continue;
         
         final feedback = data['trainerFeedback'] as String?;
