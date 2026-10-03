@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { auth, db } from '../firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mail, Lock, User, ArrowRight, Shield, Activity, Target } from 'lucide-react';
+import { Mail, Lock, User, ArrowRight, Shield, Activity, Target, ChevronDown, Check } from 'lucide-react';
 
 export default function AuthPage() {
   const [isLogin, setIsLogin] = useState(true);
@@ -21,6 +21,18 @@ export default function AuthPage() {
   const [weight, setWeight] = useState('');
   const [age, setAge] = useState('');
   const [fitnessGoal, setFitnessGoal] = useState('General Fitness');
+  const [isGoalOpen, setIsGoalOpen] = useState(false);
+  const goalDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (goalDropdownRef.current && !goalDropdownRef.current.contains(event.target as Node)) {
+        setIsGoalOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -102,7 +114,7 @@ export default function AuthPage() {
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
         className="w-full max-w-md relative z-10 my-auto"
       >
-        <div className="glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden border border-white/10">
+        <div className="glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl relative border border-white/10">
           
           <div className="flex flex-col items-center mb-6">
             <div className="w-20 h-20 rounded-full bg-[#090b10] flex items-center justify-center shadow-[0_0_25px_rgba(0,243,255,0.35)] mb-3 overflow-hidden border-2 border-[#00f3ff]/30">
@@ -269,20 +281,60 @@ export default function AuthPage() {
                     />
                   </div>
 
-                  {/* Fitness Goal Dropdown */}
-                  <div className="relative">
-                    <Target className="absolute left-3.5 top-3 text-gray-400" size={18} />
-                    <select 
-                      value={fitnessGoal} 
-                      onChange={e => setFitnessGoal(e.target.value)} 
-                      className="w-full bg-[#161b22] border border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all cursor-pointer"
+                  {/* Fitness Goal Custom Dropdown */}
+                  <div className="relative" ref={goalDropdownRef}>
+                    <button
+                      type="button"
+                      onClick={() => setIsGoalOpen(!isGoalOpen)}
+                      className={`w-full bg-black/40 border ${
+                        isGoalOpen 
+                          ? 'border-[#00f3ff] shadow-[0_0_15px_rgba(0,243,255,0.25)]' 
+                          : 'border-white/10 hover:border-white/20'
+                      } rounded-xl py-2.5 pl-10 pr-10 text-sm text-white flex items-center justify-between outline-none transition-all cursor-pointer text-left`}
                     >
-                      {fitnessGoals.map(g => (
-                        <option key={g} value={g} className="bg-[#161b22] text-white">
-                          {g}
-                        </option>
-                      ))}
-                    </select>
+                      <Target className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+                      <span className="truncate font-normal text-white">{fitnessGoal}</span>
+                      <ChevronDown 
+                        className={`absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 transition-transform duration-200 ${
+                          isGoalOpen ? 'rotate-180 text-[#00f3ff]' : ''
+                        }`} 
+                        size={17} 
+                      />
+                    </button>
+
+                    <AnimatePresence>
+                      {isGoalOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                          transition={{ duration: 0.15 }}
+                          className="absolute left-0 right-0 top-full mt-1.5 bg-[#121620]/95 backdrop-blur-xl border border-white/15 rounded-xl shadow-[0_12px_30px_rgba(0,0,0,0.8)] overflow-hidden z-50 p-1.5 space-y-1 max-h-56 overflow-y-auto"
+                        >
+                          {fitnessGoals.map(goal => {
+                            const isSelected = fitnessGoal === goal;
+                            return (
+                              <button
+                                key={goal}
+                                type="button"
+                                onClick={() => {
+                                  setFitnessGoal(goal);
+                                  setIsGoalOpen(false);
+                                }}
+                                className={`w-full text-left px-3.5 py-2.5 rounded-lg text-sm transition-all flex items-center justify-between cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#00f3ff]/15 text-[#00f3ff] font-semibold border border-[#00f3ff]/30'
+                                    : 'text-gray-300 hover:bg-white/5 hover:text-white'
+                                }`}
+                              >
+                                <span>{goal}</span>
+                                {isSelected && <Check size={16} className="text-[#00f3ff]" />}
+                              </button>
+                            );
+                          })}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </motion.div>
               )}
