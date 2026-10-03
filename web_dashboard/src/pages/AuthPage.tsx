@@ -112,18 +112,18 @@ export default function AuthPage() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full max-w-md relative z-10 my-auto"
+        className="w-full max-w-[420px] relative z-10 my-auto"
       >
-        <div className="glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl relative border border-white/10">
+        <div className="glass-panel rounded-2xl p-6 sm:p-7 shadow-2xl relative border border-white/10">
           
-          <div className="flex flex-col items-center mb-6">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#090b10] flex items-center justify-center shadow-[0_0_25px_rgba(0,243,255,0.35)] mb-3 overflow-hidden border-2 border-[#00f3ff]/30">
+          <div className="flex flex-col items-center mb-5">
+            <div className="w-14 h-14 rounded-full bg-[#090b10] flex items-center justify-center shadow-[0_0_25px_rgba(0,243,255,0.35)] mb-2.5 overflow-hidden border-2 border-[#00f3ff]/30">
               <img src="/logo.png" alt="BioMechAI Logo" className="w-full h-full object-cover scale-[1.05]" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-wider text-white">
+            <h1 className="text-2xl font-bold tracking-tight text-white">
               BioMech<span className="text-[#00f3ff]">AI</span>
             </h1>
-            <p className="text-gray-400 mt-1 text-xs sm:text-sm text-center font-medium">
+            <p className="text-gray-400 text-xs sm:text-sm text-center font-normal mt-0.5">
               {isLogin ? 'Sign in to your portal' : 'Create your account'}
             </p>
           </div>
@@ -141,16 +141,18 @@ export default function AuthPage() {
             )}
           </AnimatePresence>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-3">
             <AnimatePresence>
               {!isLogin && (
                 <>
                   {/* Role Selector Segment */}
-                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="space-y-2">
-                    <label className="text-xs font-semibold text-gray-400 block text-center uppercase tracking-wider">
-                      Sign Up As
-                    </label>
-                    <div className="grid grid-cols-2 gap-2 p-1 bg-black/40 border border-white/10 rounded-xl">
+                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mb-3.5">
+                    <div className="text-center mb-1.5">
+                      <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-widest">
+                        Sign Up As
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/40 border border-white/10 rounded-xl">
                       <button
                         type="button"
                         onClick={() => setRole('trainer')}
@@ -178,7 +180,7 @@ export default function AuthPage() {
 
                   {/* Full Name */}
                   <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="relative">
-                    <User className="absolute left-3.5 top-3 text-gray-400" size={18} />
+                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={18} />
                     <input 
                       type="text" 
                       placeholder="Full Name" 
@@ -194,7 +196,7 @@ export default function AuthPage() {
 
             {/* Email Address */}
             <div className="relative">
-              <Mail className="absolute left-3.5 top-3 text-gray-400" size={18} />
+              <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={18} />
               <input 
                 type="email" 
                 placeholder="Email Address" 
@@ -207,7 +209,7 @@ export default function AuthPage() {
 
             {/* Password */}
             <div className="relative">
-              <Lock className="absolute left-3.5 top-3 text-gray-400" size={18} />
+              <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={18} />
               <input 
                 type="password" 
                 placeholder="Password" 
@@ -222,7 +224,7 @@ export default function AuthPage() {
             <AnimatePresence>
               {!isLogin && (
                 <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="relative">
-                  <Lock className="absolute left-3.5 top-3 text-gray-400" size={18} />
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={18} />
                   <input 
                     type="password" 
                     placeholder="Confirm Password" 
@@ -340,9 +342,9 @@ export default function AuthPage() {
             </AnimatePresence>
 
             {isLogin && (
-              <div className="flex justify-end">
-                <button type="button" onClick={() => navigate('/forgot-password')} className="text-xs text-[#00f3ff] hover:text-white transition-colors">
-                  Forgot Password?
+              <div className="flex justify-end pt-0.5">
+                <button type="button" onClick={() => navigate('/forgot-password')} className="text-xs text-[#00f3ff] hover:text-white transition-colors cursor-pointer">
+                  Forgot password?
                 </button>
               </div>
             )}
@@ -353,8 +355,8 @@ export default function AuthPage() {
             </button>
           </form>
 
-          <div className="mt-6 text-center border-t border-white/5 pt-4">
-            <p className="text-xs sm:text-sm text-gray-400">
+          <div className="mt-5 text-center border-t border-white/5 pt-3.5">
+            <p className="text-xs text-gray-400">
               {isLogin ? "Don't have an account? " : "Already have an account? "}
               <button onClick={() => { setIsLogin(!isLogin); setError(''); }} className="text-[#00f3ff] font-semibold hover:text-white transition-colors ml-1 cursor-pointer">
                 {isLogin ? 'Sign Up' : 'Sign In'}
