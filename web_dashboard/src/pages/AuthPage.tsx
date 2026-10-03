@@ -4,15 +4,23 @@ import { auth, db } from '../firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mail, Lock, User, ArrowRight, Shield, Activity } from 'lucide-react';
+import { Mail, Lock, User, ArrowRight, Shield, Activity, Target } from 'lucide-react';
 
 export default function AuthPage() {
   const [isLogin, setIsLogin] = useState(true);
   
+  // Common Credentials
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState<'trainer' | 'user'>('trainer');
+
+  // Athlete-Specific Biometrics
+  const [height, setHeight] = useState('');
+  const [weight, setWeight] = useState('');
+  const [age, setAge] = useState('');
+  const [fitnessGoal, setFitnessGoal] = useState('General Fitness');
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -20,23 +28,59 @@ export default function AuthPage() {
   
   const navigate = useNavigate();
 
+  const fitnessGoals = [
+    'General Fitness',
+    'Weight Loss',
+    'Muscle Gain',
+    'Endurance',
+    'Flexibility'
+  ];
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(''); setMsg(''); setLoading(true);
+    setError('');
+    setMsg('');
+    setLoading(true);
 
     try {
       if (isLogin) {
-        await signInWithEmailAndPassword(auth, email, password);
+        await signInWithEmailAndPassword(auth, email.trim(), password);
         navigate('/');
       } else {
-        if (!name) throw new Error('Please enter your name.');
-        const cred = await createUserWithEmailAndPassword(auth, email, password);
-        await setDoc(doc(db, 'users', cred.user.uid), {
-          email,
-          name,
-          role, // user-selected: 'trainer' or 'user'
-          createdAt: serverTimestamp()
-        });
+        if (!name.trim()) throw new Error('Please enter your full name.');
+        if (password.length < 6) throw new Error('Password must be at least 6 characters long.');
+        if (password !== confirmPassword) throw new Error('Passwords do not match. Please verify your password.');
+
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        
+        if (role === 'trainer') {
+          // Coach Account: Professional Profile
+          await setDoc(doc(db, 'users', cred.user.uid), {
+            email: email.trim().toLowerCase(),
+            name: name.trim(),
+            role: 'trainer',
+            createdAt: serverTimestamp()
+          });
+        } else {
+          // Athlete Account: Biometric & Fitness Profile (Mirrors Mobile App)
+          const h = parseFloat(height) || 175.0;
+          const w = parseFloat(weight) || 70.0;
+          const a = parseInt(age) || 25;
+          const bmi = Number((w / Math.pow(h / 100, 2)).toFixed(1));
+
+          await setDoc(doc(db, 'users', cred.user.uid), {
+            email: email.trim().toLowerCase(),
+            name: name.trim(),
+            role: 'user',
+            heightCm: h,
+            weightKg: w,
+            age: a,
+            fitnessGoal,
+            bmi,
+            createdAt: serverTimestamp()
+          });
+        }
+
         navigate('/');
       }
     } catch (err: any) {
@@ -47,115 +91,221 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#090b10] flex items-center justify-center relative overflow-hidden p-4">
+    <div className="min-h-screen bg-[#090b10] flex items-center justify-center relative overflow-y-auto p-4 sm:p-6">
       {/* Background Neon Orbs */}
-      <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-[#00f3ff] rounded-full blur-[120px] opacity-20 animate-pulse"></div>
-      <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-[#9d00ff] rounded-full blur-[150px] opacity-10"></div>
+      <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-[#00f3ff] rounded-full blur-[120px] opacity-20 animate-pulse pointer-events-none"></div>
+      <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-[#9d00ff] rounded-full blur-[150px] opacity-10 pointer-events-none"></div>
 
       <motion.div 
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full max-w-md relative z-10"
+        className="w-full max-w-md relative z-10 my-auto"
       >
-        <div className="glass-panel rounded-3xl p-8 shadow-2xl relative overflow-hidden">
+        <div className="glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden border border-white/10">
           
-          <div className="flex flex-col items-center mb-10">
-            <div className="w-28 h-28 rounded-full bg-[#090b10] flex items-center justify-center shadow-[0_0_30px_rgba(0,243,255,0.4)] mb-3 overflow-hidden border-2 border-[#00f3ff]/30">
+          <div className="flex flex-col items-center mb-6">
+            <div className="w-20 h-20 rounded-full bg-[#090b10] flex items-center justify-center shadow-[0_0_25px_rgba(0,243,255,0.35)] mb-3 overflow-hidden border-2 border-[#00f3ff]/30">
               <img src="/logo.png" alt="BioMechAI Logo" className="w-full h-full object-cover scale-[1.05]" />
             </div>
-            <h1 className="text-3xl font-bold tracking-wider text-white mb-6">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-wider text-white mb-2">
               BioMech<span className="text-[#00f3ff]">AI</span>
             </h1>
-            <h2 className="text-xl font-medium text-gray-300">
+            <h2 className="text-lg font-medium text-gray-300">
               {isLogin ? 'Welcome Back' : 'Create Account'}
             </h2>
-            <p className="text-gray-400 mt-2 text-sm text-center">
-              {isLogin ? 'Enter your details to access your dashboard' : 'Join BioMechAI to track your fitness journey'}
+            <p className="text-gray-400 mt-1 text-xs sm:text-sm text-center">
+              {isLogin ? 'Enter your credentials to access the coaching portal' : 'Choose your role to get started with BioMechAI'}
             </p>
           </div>
 
           <AnimatePresence mode="wait">
             {error && (
-              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="bg-red-500/10 border border-red-500/30 text-red-400 p-3 rounded-xl mb-6 text-sm text-center">
+              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="bg-red-500/10 border border-red-500/30 text-red-400 p-3 rounded-xl mb-4 text-xs sm:text-sm text-center">
                 {error}
               </motion.div>
             )}
             {msg && (
-              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="bg-[#00f3ff]/10 border border-[#00f3ff]/30 text-[#00f3ff] p-3 rounded-xl mb-6 text-sm text-center">
+              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="bg-[#00f3ff]/10 border border-[#00f3ff]/30 text-[#00f3ff] p-3 rounded-xl mb-4 text-xs sm:text-sm text-center">
                 {msg}
               </motion.div>
             )}
           </AnimatePresence>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <AnimatePresence>
               {!isLogin && (
                 <>
+                  {/* Role Selector Segment */}
                   <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="space-y-1.5">
                     <label className="text-xs font-medium text-gray-400 block px-1">Sign Up As</label>
                     <div className="grid grid-cols-2 gap-2 p-1 bg-black/40 border border-white/10 rounded-xl">
                       <button
                         type="button"
                         onClick={() => setRole('trainer')}
-                        className={`py-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                        className={`py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                           role === 'trainer'
                             ? 'bg-[#00f3ff] text-black font-semibold shadow-[0_0_15px_rgba(0,243,255,0.35)]'
                             : 'text-gray-400 hover:text-white'
                         }`}
                       >
-                        <Shield size={16} /> Coach / Trainer
+                        <Shield size={15} /> Coach / Trainer
                       </button>
                       <button
                         type="button"
                         onClick={() => setRole('user')}
-                        className={`py-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                        className={`py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                           role === 'user'
                             ? 'bg-[#00f3ff] text-black font-semibold shadow-[0_0_15px_rgba(0,243,255,0.35)]'
                             : 'text-gray-400 hover:text-white'
                         }`}
                       >
-                        <Activity size={16} /> Athlete
+                        <Activity size={15} /> Athlete
                       </button>
                     </div>
                   </motion.div>
 
+                  {/* Full Name */}
                   <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="relative">
-                    <User className="absolute left-4 top-3.5 text-gray-400" size={20} />
-                    <input type="text" placeholder="Full Name" value={name} onChange={e => setName(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-12 pr-4 text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" required />
+                    <User className="absolute left-3.5 top-3 text-gray-400" size={18} />
+                    <input 
+                      type="text" 
+                      placeholder="Full Name" 
+                      value={name} 
+                      onChange={e => setName(e.target.value)} 
+                      className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" 
+                      required 
+                    />
                   </motion.div>
                 </>
               )}
             </AnimatePresence>
 
+            {/* Email Address */}
             <div className="relative">
-              <Mail className="absolute left-4 top-3.5 text-gray-400" size={20} />
-              <input type="email" placeholder="Email Address" value={email} onChange={e => setEmail(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-12 pr-4 text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" required />
+              <Mail className="absolute left-3.5 top-3 text-gray-400" size={18} />
+              <input 
+                type="email" 
+                placeholder="Email Address" 
+                value={email} 
+                onChange={e => setEmail(e.target.value)} 
+                className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" 
+                required 
+              />
             </div>
 
+            {/* Password */}
+            <div className="relative">
+              <Lock className="absolute left-3.5 top-3 text-gray-400" size={18} />
+              <input 
+                type="password" 
+                placeholder="Password" 
+                value={password} 
+                onChange={e => setPassword(e.target.value)} 
+                className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" 
+                required 
+              />
+            </div>
+
+            {/* Confirm Password (Registration Only) */}
             <AnimatePresence>
-              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="relative">
-                <Lock className="absolute left-4 top-3.5 text-gray-400" size={20} />
-                <input type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-12 pr-4 text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" required />
-              </motion.div>
+              {!isLogin && (
+                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="relative">
+                  <Lock className="absolute left-3.5 top-3 text-gray-400" size={18} />
+                  <input 
+                    type="password" 
+                    placeholder="Confirm Password" 
+                    value={confirmPassword} 
+                    onChange={e => setConfirmPassword(e.target.value)} 
+                    className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" 
+                    required 
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Athlete-Specific Biometric Fields (Mirrors Mobile App) */}
+            <AnimatePresence>
+              {!isLogin && role === 'user' && (
+                <motion.div 
+                  initial={{ opacity: 0, height: 0 }} 
+                  animate={{ opacity: 1, height: 'auto' }} 
+                  exit={{ opacity: 0, height: 0 }} 
+                  className="space-y-3 pt-1 border-t border-white/5"
+                >
+                  {/* Height & Weight Row */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <input 
+                        type="number" 
+                        placeholder="Height (cm)" 
+                        value={height} 
+                        onChange={e => setHeight(e.target.value)} 
+                        className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-3.5 text-sm text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" 
+                        required 
+                      />
+                    </div>
+                    <div>
+                      <input 
+                        type="number" 
+                        placeholder="Weight (kg)" 
+                        value={weight} 
+                        onChange={e => setWeight(e.target.value)} 
+                        className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-3.5 text-sm text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" 
+                        required 
+                      />
+                    </div>
+                  </div>
+
+                  {/* Age Input */}
+                  <div>
+                    <input 
+                      type="number" 
+                      placeholder="Age" 
+                      value={age} 
+                      onChange={e => setAge(e.target.value)} 
+                      className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-3.5 text-sm text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" 
+                      required 
+                    />
+                  </div>
+
+                  {/* Fitness Goal Dropdown */}
+                  <div className="relative">
+                    <Target className="absolute left-3.5 top-3 text-gray-400" size={18} />
+                    <select 
+                      value={fitnessGoal} 
+                      onChange={e => setFitnessGoal(e.target.value)} 
+                      className="w-full bg-[#161b22] border border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all cursor-pointer"
+                    >
+                      {fitnessGoals.map(g => (
+                        <option key={g} value={g} className="bg-[#161b22] text-white">
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </motion.div>
+              )}
             </AnimatePresence>
 
             {isLogin && (
               <div className="flex justify-end">
-                <button type="button" onClick={() => navigate('/forgot-password')} className="text-xs text-[#00f3ff] hover:text-white transition-colors">Forgot Password?</button>
+                <button type="button" onClick={() => navigate('/forgot-password')} className="text-xs text-[#00f3ff] hover:text-white transition-colors">
+                  Forgot Password?
+                </button>
               </div>
             )}
 
-            <button disabled={loading} type="submit" className="w-full btn-primary py-4 rounded-xl flex items-center justify-center gap-2 mt-4 text-lg disabled:opacity-50">
+            <button disabled={loading} type="submit" className="w-full btn-primary py-3 rounded-xl flex items-center justify-center gap-2 mt-4 text-base font-semibold disabled:opacity-50 cursor-pointer">
               {loading ? 'Processing...' : (isLogin ? 'Sign In' : 'Create Account')}
-              {!loading && <ArrowRight size={20} />}
+              {!loading && <ArrowRight size={18} />}
             </button>
           </form>
 
-          <div className="mt-8 text-center border-t border-white/5 pt-6">
-            <p className="text-sm text-gray-400">
+          <div className="mt-6 text-center border-t border-white/5 pt-4">
+            <p className="text-xs sm:text-sm text-gray-400">
               {isLogin ? "Don't have an account? " : "Already have an account? "}
-              <button onClick={() => setIsLogin(!isLogin)} className="text-[#00f3ff] font-semibold hover:text-white transition-colors ml-1">
+              <button onClick={() => { setIsLogin(!isLogin); setError(''); }} className="text-[#00f3ff] font-semibold hover:text-white transition-colors ml-1 cursor-pointer">
                 {isLogin ? 'Sign Up' : 'Sign In'}
               </button>
             </p>
