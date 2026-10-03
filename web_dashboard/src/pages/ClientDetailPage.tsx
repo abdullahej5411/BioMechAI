@@ -36,7 +36,7 @@ export default function ClientDetailPage() {
         }).sort((a, b) => b.sessionDate.getTime() - a.sessionDate.getTime());
         setSessions(fetchedSessions);
 
-        // Fetch latest body scan measurements (Module 6 anthropometry)
+        // Fetch latest body scan measurements (anthropometry)
         try {
           const scanRef = collection(db, 'users', uid, 'body_scan_measurements');
           const scanSnapshot = await getDocs(scanRef);
@@ -181,7 +181,7 @@ export default function ClientDetailPage() {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(12);
       doc.setTextColor(30, 41, 59);
-      doc.text('2. ANTHROPOMETRIC SCAN MEASUREMENTS (MODULE 6 PHOTOGRAMMETRY)', 14, y);
+      doc.text('2. ANTHROPOMETRIC SCAN MEASUREMENTS (PHOTOGRAMMETRY)', 14, y);
       y += 5.5;
 
       doc.setFont('helvetica', 'italic');
@@ -335,7 +335,7 @@ export default function ClientDetailPage() {
 
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(148, 163, 184);
-      doc.text('Final Graduation Defense Evaluation | Certified Biomechanical Platform', 62, pageHeight - 10);
+      doc.text('AI-Powered Biomechanical Analysis & Athletic Assessment Platform', 62, pageHeight - 10);
       doc.text(`Page 1 of 1`, pageWidth - 28, pageHeight - 10);
 
       // Save PDF

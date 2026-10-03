@@ -67,7 +67,7 @@ class PdfReportService {
                         borderRadius: pw.BorderRadius.circular(4),
                       ),
                       child: pw.Text(
-                        'FYP-II CERTIFIED',
+                        'CLINICAL ASSESSMENT',
                         style: pw.TextStyle(
                           color: PdfColor.fromHex('#FFFFFF'),
                           fontSize: 9,
@@ -103,7 +103,6 @@ class PdfReportService {
                       crossAxisAlignment: pw.CrossAxisAlignment.end,
                       children: [
                         pw.Text('Date: $dateStr', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
-                        pw.Text('System: BioMechAI v2.3 Production', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
                       ],
                     ),
                   ],
@@ -112,9 +111,9 @@ class PdfReportService {
 
               pw.SizedBox(height: 16),
 
-              // Section: Anthropometry Body Scan (Module 6)
+              // Section: Anthropometry Body Scan
               pw.Text(
-                '1. Computer Vision Anthropometric Scan (Module 6)',
+                '1. Computer Vision Anthropometric Scan',
                 style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: PdfColor.fromHex('#0969DA')),
               ),
               pw.SizedBox(height: 6),
@@ -291,7 +290,7 @@ class PdfReportService {
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
                   pw.Text(
-                    'BioMechAI — Final Year Project (FYP-II) Official Evaluation Deliverable',
+                    'BioMechAI — Clinical Biomechanics & Kinetic Assessment System',
                     style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
                   ),
                   pw.Text(
