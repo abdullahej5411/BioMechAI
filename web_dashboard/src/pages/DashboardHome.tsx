@@ -1,15 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { db } from '../firebase';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
-import { motion } from 'framer-motion';
-import { Target, Activity, Flame, Users } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Target, Activity, Flame, Users, ChevronDown, Check } from 'lucide-react';
 
 export default function DashboardHome() {
   const [clients, setClients] = useState<any[]>([]);
   const [selectedClient, setSelectedClient] = useState<any | null>(null);
   const [sessions, setSessions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     async function fetchClients() {
@@ -85,22 +97,75 @@ export default function DashboardHome() {
         </div>
         
         {/* Client Selector Dropdown */}
-        <div className="flex items-center gap-3 bg-black/40 border border-white/10 p-2 rounded-xl">
-          <Users size={20} className="text-[#00f3ff] ml-2" />
-          <select 
-            className="bg-transparent text-white outline-none pr-4 cursor-pointer"
-            value={selectedClient?.uid || ''}
-            onChange={(e) => {
-              const client = clients.find(c => c.uid === e.target.value);
-              if (client) handleSelectClient(client);
-            }}
+        <div className="relative" ref={dropdownRef}>
+          <button
+            type="button"
+            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+            className={`flex items-center gap-3 bg-black/40 border ${
+              isDropdownOpen 
+                ? 'border-[#00f3ff] shadow-[0_0_15px_rgba(0,243,255,0.25)]' 
+                : 'border-white/10 hover:border-white/20'
+            } py-2 px-3.5 rounded-xl transition-all cursor-pointer text-left`}
           >
-            {clients.map(c => (
-              <option key={c.uid} value={c.uid} className="bg-[#090b10] text-white">
-                {c.name || c.email}
-              </option>
-            ))}
-          </select>
+            <Users size={18} className="text-[#00f3ff]" />
+            <span className="text-sm font-medium text-white max-w-[150px] truncate">
+              {selectedClient?.name || selectedClient?.email || 'Select Athlete'}
+            </span>
+            <ChevronDown 
+              size={16} 
+              className={`text-gray-400 transition-transform duration-200 ${
+                isDropdownOpen ? 'rotate-180 text-[#00f3ff]' : ''
+              }`} 
+            />
+          </button>
+
+          <AnimatePresence>
+            {isDropdownOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={{ duration: 0.15 }}
+                className="absolute right-0 top-full mt-2 w-64 bg-[#121620]/95 backdrop-blur-xl border border-white/15 rounded-xl shadow-[0_12px_30px_rgba(0,0,0,0.8)] overflow-hidden z-50 p-1.5 space-y-1 max-h-64 overflow-y-auto"
+              >
+                <div className="px-3 py-1.5 text-[11px] font-semibold text-gray-400 uppercase tracking-widest border-b border-white/5 mb-1">
+                  Select Athlete
+                </div>
+                {clients.length === 0 ? (
+                  <div className="px-3 py-2 text-xs text-gray-400 text-center">No athletes registered yet</div>
+                ) : (
+                  clients.map(c => {
+                    const isSelected = selectedClient?.uid === c.uid;
+                    return (
+                      <button
+                        key={c.uid}
+                        type="button"
+                        onClick={() => {
+                          handleSelectClient(c);
+                          setIsDropdownOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-all flex items-center justify-between cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#00f3ff]/15 text-[#00f3ff] font-semibold border border-[#00f3ff]/30'
+                            : 'text-gray-300 hover:bg-white/5 hover:text-white'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 truncate">
+                          <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                            isSelected ? 'bg-[#00f3ff] text-black' : 'bg-white/10 text-white'
+                          }`}>
+                            {(c.name || c.email || 'A').charAt(0).toUpperCase()}
+                          </div>
+                          <span className="truncate">{c.name || c.email}</span>
+                        </div>
+                        {isSelected && <Check size={16} className="text-[#00f3ff] shrink-0 ml-2" />}
+                      </button>
+                    );
+                  })
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 
