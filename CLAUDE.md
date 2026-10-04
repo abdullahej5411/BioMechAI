@@ -199,7 +199,7 @@ All 10 route strings declared here. Also has: AppRoutes.schedule = '/schedule' (
 
 ---
 
-### 5.3 Screens — lib/screens/ (12 files)
+### 5.3 Screens — lib/screens/ (13 files)
 
 #### SplashScreen — splash_screen.dart (96 lines)
 - FadeTransition (2s, Curves.easeIn) showing circular logo with blue glow
@@ -301,7 +301,7 @@ Primary angle mapping (for rep counting):
 
 ---
 
-### 5.4 Services — lib/services/ (6 files)
+### 5.4 Services — lib/services/ (10 files)
 
 #### PoseDetectionService — pose_detection_service.dart (115 lines)
 Google ML Kit wrapper for real-time pose detection.
