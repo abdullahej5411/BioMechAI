@@ -15,6 +15,9 @@ class UserModel {
   final DateTime createdAt;
   final int streakCount;
   final DateTime? lastActiveDate;
+  final String? trainerId;
+  final String? trainerName;
+  final Map<String, dynamic>? pendingCoachRequest;
 
   UserModel({
     required this.uid,
@@ -31,6 +34,9 @@ class UserModel {
     required this.createdAt,
     required this.streakCount,
     this.lastActiveDate,
+    this.trainerId,
+    this.trainerName,
+    this.pendingCoachRequest,
   });
 
   factory UserModel.fromMap(Map<String, dynamic> data, String documentId) {
@@ -49,6 +55,13 @@ class UserModel {
       createdAt: data['createdAt'] is Timestamp ? (data['createdAt'] as Timestamp).toDate() : DateTime.now(),
       streakCount: _parseInt(data['streakCount']),
       lastActiveDate: data['lastActiveDate'] is Timestamp ? (data['lastActiveDate'] as Timestamp).toDate() : null,
+      trainerId: data['trainerId']?.toString(),
+      trainerName: data['trainerName']?.toString(),
+      pendingCoachRequest: data['pendingCoachRequest'] is Map<String, dynamic>
+          ? data['pendingCoachRequest'] as Map<String, dynamic>
+          : (data['pendingCoachRequest'] is Map
+              ? Map<String, dynamic>.from(data['pendingCoachRequest'] as Map)
+              : null),
     );
   }
 
@@ -84,6 +97,9 @@ class UserModel {
       'createdAt': Timestamp.fromDate(createdAt),
       'streakCount': streakCount,
       'lastActiveDate': lastActiveDate != null ? Timestamp.fromDate(lastActiveDate!) : null,
+      'trainerId': trainerId,
+      'trainerName': trainerName,
+      'pendingCoachRequest': pendingCoachRequest,
     };
   }
 }

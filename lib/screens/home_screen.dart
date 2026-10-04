@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
@@ -56,7 +57,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = Provider.of<AuthProvider>(context).currentUser;
+    final auth = Provider.of<AuthProvider>(context);
+    final user = auth.currentUser;
     if (user == null) return const Scaffold(backgroundColor: AppTheme.bg);
 
     List<DateTime> activeDates = _recentSessions.map((s) => s.sessionDate).toList();
@@ -84,6 +86,10 @@ class _HomeScreenState extends State<HomeScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (user.pendingCoachRequest != null) ...[
+                    _buildPendingInviteBanner(user, auth),
+                    const SizedBox(height: 16),
+                  ],
                   Row(
                     children: [
                       Expanded(
@@ -246,6 +252,77 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.text, fontSize: 22, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
           Text(title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingInviteBanner(dynamic user, AuthProvider auth) {
+    final req = user.pendingCoachRequest as Map<String, dynamic>? ?? {};
+    final coachName = req['coachName']?.toString() ?? 'Coach';
+    final coachEmail = req['coachEmail']?.toString() ?? '';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.card2,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.yellow, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.mail_outline, color: AppTheme.yellow, size: 18),
+              const SizedBox(width: 8),
+              Text(
+                'Coaching Request from $coachName',
+                style: const TextStyle(color: AppTheme.yellow, fontSize: 14, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          if (coachEmail.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(coachEmail, style: const TextStyle(color: AppTheme.muted, fontSize: 11)),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () async {
+                  await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
+                    'pendingCoachRequest': FieldValue.delete(),
+                  });
+                  await auth.reloadUser();
+                },
+                child: const Text('Decline', style: TextStyle(color: AppTheme.muted, fontSize: 13)),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton(
+                onPressed: () async {
+                  await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
+                    'trainerId': req['coachId'],
+                    'trainerName': coachName,
+                    'pendingCoachRequest': FieldValue.delete(),
+                  });
+                  await auth.reloadUser();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Connected with your coach!'), backgroundColor: AppTheme.green),
+                    );
+                  }
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.blue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                ),
+                child: const Text('Accept', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              ),
+            ],
+          ),
         ],
       ),
     );
