@@ -4,7 +4,7 @@ import { doc, updateDoc, collection, getDocs } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  User, Mail, Shield, Save, Camera, Phone, Target, 
+  User, Mail, Shield, Save, Camera, Phone, Target, UserMinus, UserCheck, X, AlertTriangle, 
   ChevronDown, Check, Download, Award, FileText, Activity, Scale
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -34,6 +34,9 @@ export default function ProfilePage() {
   // UI state
   const [saving, setSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isDisconnectModalOpen, setIsDisconnectModalOpen] = useState(false);
+  const [disconnectLoading, setDisconnectLoading] = useState(false);
+  const [coachActionLoading, setCoachActionLoading] = useState(false);
   const [msg, setMsg] = useState('');
 
   const fitnessGoals = [
@@ -74,7 +77,65 @@ export default function ProfilePage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Calculate live BMI for athlete
+  // Disconnect from Coach
+  const handleConfirmDisconnect = async () => {
+    if (!currentUser) return;
+    setDisconnectLoading(true);
+    try {
+      await updateDoc(doc(db, 'users', currentUser.uid), {
+        trainerId: null,
+        trainerName: null
+      });
+      setIsDisconnectModalOpen(false);
+      setMsg("Successfully disconnected from coach. You are now in independent training mode.");
+      if (refreshProfile) await refreshProfile();
+    } catch (err) {
+      console.error("Error disconnecting from coach:", err);
+      alert("Failed to disconnect from coach. Please try again.");
+    } finally {
+      setDisconnectLoading(false);
+    }
+  };
+
+  // Accept Coaching Invitation
+  const handleAcceptCoachingInvite = async () => {
+    if (!currentUser || !userProfile?.pendingCoachRequest) return;
+    setCoachActionLoading(true);
+    try {
+      await updateDoc(doc(db, 'users', currentUser.uid), {
+        trainerId: userProfile.pendingCoachRequest.coachId,
+        trainerName: userProfile.pendingCoachRequest.coachName,
+        pendingCoachRequest: null
+      });
+      setMsg("Coaching invitation accepted! Your workouts are now connected with your coach.");
+      if (refreshProfile) await refreshProfile();
+    } catch (err) {
+      console.error("Error accepting invite:", err);
+      alert("Failed to accept invitation.");
+    } finally {
+      setCoachActionLoading(false);
+    }
+  };
+
+  // Decline Coaching Invitation
+  const handleDeclineCoachingInvite = async () => {
+    if (!currentUser) return;
+    setCoachActionLoading(true);
+    try {
+      await updateDoc(doc(db, 'users', currentUser.uid), {
+        pendingCoachRequest: null
+      });
+      setMsg("Coaching invitation declined.");
+      if (refreshProfile) await refreshProfile();
+    } catch (err) {
+      console.error("Error declining invite:", err);
+      alert("Failed to decline invitation.");
+    } finally {
+      setCoachActionLoading(false);
+    }
+  };
+
+    // Calculate live BMI for athlete
   const numericHeight = parseFloat(String(heightCm)) || 175;
   const numericWeight = parseFloat(String(weightKg)) || 70;
   const calculatedBmi = Number((numericWeight / Math.pow(numericHeight / 100, 2)).toFixed(1));
@@ -412,7 +473,52 @@ export default function ProfilePage() {
                             </button>
                           );
                         })}
-                      </motion.div>
+                
+        {/* Modal: Confirm Disconnect from Coach */}
+        <AnimatePresence>
+          {isDisconnectModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="glass-panel w-full max-w-md p-6 sm:p-8 rounded-3xl border border-rose-500/20 shadow-2xl relative"
+              >
+                <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 flex items-center justify-center mb-4">
+                  <AlertTriangle size={24} />
+                </div>
+
+                <h3 className="text-lg font-bold text-white mb-2">Disconnect from Coach?</h3>
+                <p className="text-xs sm:text-sm text-gray-300 mb-6 leading-relaxed">
+                  Are you sure you want to disconnect from <span className="text-white font-semibold">{userProfile?.trainerName || 'your coach'}</span>?
+                  <br /><br />
+                  You will transition to independent training mode, and your workout telemetry will no longer be shared with your coach. You can link with a coach again at any time.
+                </p>
+
+                <div className="flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsDisconnectModalOpen(false)}
+                    disabled={disconnectLoading}
+                    className="py-2.5 px-4 rounded-xl border border-white/10 hover:bg-white/5 text-gray-300 text-xs font-semibold transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmDisconnect}
+                    disabled={disconnectLoading}
+                    className="py-2.5 px-5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    {disconnectLoading ? 'Disconnecting...' : 'Confirm Disconnect'}
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+      </motion.div>
                     )}
                   </AnimatePresence>
                 </div>
@@ -450,6 +556,93 @@ export default function ProfilePage() {
                   />
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* SECTION 2.5: COACHING & TRAINER MANAGEMENT (ATHLETE ONLY) */}
+          {!isCoach && (
+            <div className="pt-6 border-t border-white/5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-4 flex items-center gap-2">
+                <Shield size={14} className="text-[#00f3ff]" /> Coaching & Guidance
+              </h3>
+
+              {/* Case 1: Active Coach */}
+              {userProfile?.trainerId ? (
+                <div className="p-5 rounded-2xl bg-black/30 border border-[#00f3ff]/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                      <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">Active Coaching</span>
+                    </div>
+                    <div className="text-base font-bold text-white">
+                      Coached by {userProfile.trainerName || 'Assigned Trainer'}
+                    </div>
+                    <p className="text-xs text-gray-400">
+                      Your coach can review your workout form scores, rep telemetry, and biomechanical assessment reports.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsDisconnectModalOpen(true)}
+                    className="py-2 px-4 rounded-xl border border-rose-500/30 hover:border-rose-500/60 bg-rose-500/5 hover:bg-rose-500/15 text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+                  >
+                    <UserMinus size={15} />
+                    Disconnect from Coach
+                  </button>
+                </div>
+              ) : userProfile?.pendingCoachRequest ? (
+                /* Case 2: Pending Invitation */
+                <div className="p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                      <span className="text-xs font-semibold text-amber-400 uppercase tracking-wider">Pending Coaching Request</span>
+                    </div>
+                    <div className="text-base font-bold text-white">
+                      Invitation from {userProfile.pendingCoachRequest.coachName}
+                    </div>
+                    <p className="text-xs text-gray-300">
+                      {userProfile.pendingCoachRequest.coachEmail} has invited you to join their coaching roster.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleDeclineCoachingInvite}
+                      disabled={coachActionLoading}
+                      className="py-2 px-3 rounded-xl border border-white/10 hover:bg-white/5 text-gray-300 text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer"
+                    >
+                      <X size={14} /> Decline
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAcceptCoachingInvite}
+                      disabled={coachActionLoading}
+                      className="btn-primary py-2 px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-[0_0_15px_rgba(0,243,255,0.2)]"
+                    >
+                      <UserCheck size={15} /> Accept Invitation
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                /* Case 3: Independent Athlete */
+                <div className="p-5 rounded-2xl bg-black/30 border border-white/5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-sky-400"></span>
+                      <span className="text-xs font-semibold text-sky-400 uppercase tracking-wider">Self-Guided Athlete</span>
+                    </div>
+                    <div className="text-sm font-semibold text-white">
+                      Independent Training Mode
+                    </div>
+                    <p className="text-xs text-gray-400">
+                      You are training independently. To link with a certified coach, provide your registered email (<span className="text-[#00f3ff]">{currentUser?.email}</span>) to your trainer.
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

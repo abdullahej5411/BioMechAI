@@ -1,14 +1,14 @@
 import { useEffect, useState, useRef } from 'react';
 import { db } from '../firebase';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
 import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, Activity, Flame, Users, ChevronDown, Check, Download } from 'lucide-react';
+import { Target, Activity, Flame, Users, ChevronDown, Check, Download, Mail, X, UserCheck, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { generateAssessmentPdf } from '../utils/pdfExport';
 
 export default function DashboardHome() {
-  const { currentUser, userProfile } = useAuth();
+  const { currentUser, userProfile, refreshProfile } = useAuth();
   const isCoach = userProfile?.role === 'trainer';
 
   const [clients, setClients] = useState<any[]>([]);
@@ -45,7 +45,7 @@ export default function DashboardHome() {
           const snap = await getDocs(q);
           const fetched = snap.docs
             .map(d => ({ uid: d.id, ...d.data() }))
-            .filter(c => c.uid !== uid); // Exclude self!
+            .filter(c => c.uid !== uid && (c as any).trainerId === uid); // ONLY this coach's assigned athletes!
 
           setClients(fetched);
           
@@ -131,6 +131,42 @@ export default function DashboardHome() {
     }
   };
 
+  const [inviteActionLoading, setInviteActionLoading] = useState(false);
+
+  const handleAcceptInvite = async () => {
+    if (!currentUser || !userProfile?.pendingCoachRequest) return;
+    setInviteActionLoading(true);
+    try {
+      await updateDoc(doc(db, 'users', currentUser.uid), {
+        trainerId: userProfile.pendingCoachRequest.coachId,
+        trainerName: userProfile.pendingCoachRequest.coachName,
+        pendingCoachRequest: null
+      });
+      if (refreshProfile) await refreshProfile();
+    } catch (err) {
+      console.error("Error accepting invite:", err);
+      alert("Failed to accept coaching invitation. Please try again.");
+    } finally {
+      setInviteActionLoading(false);
+    }
+  };
+
+  const handleDeclineInvite = async () => {
+    if (!currentUser) return;
+    setInviteActionLoading(true);
+    try {
+      await updateDoc(doc(db, 'users', currentUser.uid), {
+        pendingCoachRequest: null
+      });
+      if (refreshProfile) await refreshProfile();
+    } catch (err) {
+      console.error("Error declining invite:", err);
+      alert("Failed to decline coaching invitation.");
+    } finally {
+      setInviteActionLoading(false);
+    }
+  };
+
   const handleExportMyPdf = () => {
     if (!userProfile) return;
     setIsExporting(true);
@@ -186,6 +222,54 @@ export default function DashboardHome() {
       variants={containerVariants} initial="hidden" animate="show"
       className="p-8 max-w-7xl mx-auto space-y-8"
     >
+      {/* Pending Coaching Invitation Banner for Athletes */}
+      {!isCoach && userProfile?.pendingCoachRequest && (
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="glass-panel p-5 sm:p-6 rounded-2xl border border-[#00f3ff]/40 bg-gradient-to-r from-[#00f3ff]/10 via-[#9d00ff]/10 to-black/40 shadow-[0_0_30px_rgba(0,243,255,0.15)] relative overflow-hidden"
+        >
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#00f3ff]/15 border border-[#00f3ff]/40 text-[#00f3ff] flex items-center justify-center shrink-0 shadow-[0_0_15px_rgba(0,243,255,0.2)]">
+                <Mail size={24} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base sm:text-lg font-bold text-white">
+                    Coaching Invitation from {userProfile.pendingCoachRequest.coachName}
+                  </h3>
+                  <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                    Action Required
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-gray-300 mt-1 leading-relaxed">
+                  <span className="text-[#00f3ff] font-medium">{userProfile.pendingCoachRequest.coachEmail}</span> has invited you to join their athlete roster. Accepting will grant your coach access to review your workout scores, rep telemetry, and clinical injury reports.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 w-full md:w-auto justify-end shrink-0 pt-2 md:pt-0">
+              <button
+                onClick={handleDeclineInvite}
+                disabled={inviteActionLoading}
+                className="py-2.5 px-4 rounded-xl border border-white/10 hover:border-white/20 bg-white/5 hover:bg-white/10 text-gray-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <X size={15} />
+                Decline
+              </button>
+              <button
+                onClick={handleAcceptInvite}
+                disabled={inviteActionLoading}
+                className="btn-primary py-2.5 px-5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-[0_0_15px_rgba(0,243,255,0.25)] disabled:opacity-50"
+              >
+                <UserCheck size={16} />
+                {inviteActionLoading ? 'Connecting...' : 'Accept Invitation'}
+              </button>
+            </div>
+          </div>
+        </motion.div>
+      )}
       {/* Top Header Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -273,16 +357,29 @@ export default function DashboardHome() {
           </div>
         )}
 
-        {/* ATHLETE: Quick 1-Click PDF Assessment Export Button */}
+        {/* ATHLETE: Coaching Status Pill + 1-Click PDF Assessment Download Button */}
         {!isCoach && (
-          <button
-            onClick={handleExportMyPdf}
-            disabled={isExporting}
-            className="flex items-center gap-2 px-4 py-2.5 bg-[#00f3ff]/10 hover:bg-[#00f3ff]/20 text-[#00f3ff] border border-[#00f3ff]/30 hover:border-[#00f3ff]/60 rounded-xl transition-all font-medium text-sm shadow-[0_0_15px_rgba(0,243,255,0.08)] hover:shadow-[0_0_20px_rgba(0,243,255,0.18)] cursor-pointer disabled:opacity-50 shrink-0"
-          >
-            <Download size={16} />
-            <span>{isExporting ? 'Generating PDF...' : 'Download Assessment (PDF)'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border ${
+              userProfile?.trainerId
+                ? 'bg-[#00f3ff]/10 text-[#00f3ff] border-[#00f3ff]/30 shadow-[0_0_15px_rgba(0,243,255,0.1)]'
+                : 'bg-white/5 text-gray-400 border-white/10'
+            }`}>
+              <Shield size={14} />
+              {userProfile?.trainerId 
+                ? `Coached by ${userProfile.trainerName || 'Assigned Coach'}` 
+                : 'Independent Athlete'}
+            </span>
+
+            <button
+              onClick={handleExportMyPdf}
+              disabled={isExporting}
+              className="flex items-center gap-2 px-4 py-2.5 bg-[#00f3ff]/10 hover:bg-[#00f3ff]/20 text-[#00f3ff] border border-[#00f3ff]/30 hover:border-[#00f3ff]/60 rounded-xl transition-all font-medium text-sm shadow-[0_0_15px_rgba(0,243,255,0.08)] hover:shadow-[0_0_20px_rgba(0,243,255,0.18)] cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <Download size={16} />
+              <span>{isExporting ? 'Generating PDF...' : 'Download Assessment (PDF)'}</span>
+            </button>
+          </div>
         )}
       </div>
 

@@ -1,7 +1,14 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { auth, db } from '../firebase';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot, getDoc } from 'firebase/firestore';
+
+export interface PendingCoachRequest {
+  coachId: string;
+  coachName: string;
+  coachEmail: string;
+  sentAt: string;
+}
 
 export interface UserProfile {
   uid: string;
@@ -17,6 +24,9 @@ export interface UserProfile {
   profilePhotoUrl?: string;
   specialization?: string;
   bio?: string;
+  trainerId?: string | null;
+  trainerName?: string | null;
+  pendingCoachRequest?: PendingCoachRequest | null;
   [key: string]: any;
 }
 
@@ -41,50 +51,72 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchProfile = async (uid: string, email: string) => {
-    try {
-      const snap = await getDoc(doc(db, 'users', uid));
-      if (snap.exists()) {
-        const data = snap.data();
-        setUserProfile({
-          uid,
-          email,
-          role: data.role === 'trainer' ? 'trainer' : 'user',
-          ...data,
-        } as UserProfile);
-      } else {
-        setUserProfile({
-          uid,
-          email,
-          role: 'user',
-        } as UserProfile);
-      }
-    } catch (err) {
-      console.error("Error fetching user profile:", err);
-      setUserProfile({
-        uid,
-        email,
-        role: 'user',
-      } as UserProfile);
-    }
-  };
-
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    let docUnsub: (() => void) | null = null;
+
+    const authUnsub = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
+
+      if (docUnsub) {
+        docUnsub();
+        docUnsub = null;
+      }
+
       if (user) {
-        await fetchProfile(user.uid, user.email || '');
+        // Listen to Firestore profile in real-time
+        docUnsub = onSnapshot(
+          doc(db, 'users', user.uid),
+          (snap) => {
+            if (snap.exists()) {
+              const data = snap.data();
+              setUserProfile({
+                uid: user.uid,
+                email: user.email || '',
+                role: data.role === 'trainer' ? 'trainer' : 'user',
+                ...data,
+              } as UserProfile);
+            } else {
+              setUserProfile({
+                uid: user.uid,
+                email: user.email || '',
+                role: 'user',
+              } as UserProfile);
+            }
+            setLoading(false);
+          },
+          (err) => {
+            console.error("Error listening to user profile:", err);
+            setLoading(false);
+          }
+        );
       } else {
         setUserProfile(null);
+        setLoading(false);
       }
-      setLoading(false);
     });
-    return () => unsubscribe();
+
+    return () => {
+      authUnsub();
+      if (docUnsub) docUnsub();
+    };
   }, []);
 
   const refreshProfile = async () => {
     if (currentUser) {
-      await fetchProfile(currentUser.uid, currentUser.email || '');
+      try {
+        const snap = await getDoc(doc(db, 'users', currentUser.uid));
+        if (snap.exists()) {
+          const data = snap.data();
+          setUserProfile({
+            uid: currentUser.uid,
+            email: currentUser.email || '',
+            role: data.role === 'trainer' ? 'trainer' : 'user',
+            ...data,
+          } as UserProfile);
+        }
+      } catch (err) {
+        console.error("Error refreshing profile:", err);
+      }
     }
   };
 

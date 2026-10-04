@@ -1,10 +1,11 @@
+import { motion, AnimatePresence } from 'framer-motion';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
-import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
-import { ArrowLeft, Activity, Download } from 'lucide-react';
+import { ArrowLeft, Activity, Download, UserMinus } from 'lucide-react';
 import { generateAssessmentPdf } from '../utils/pdfExport';
 
 export default function ClientDetailPage() {
@@ -17,6 +18,8 @@ export default function ClientDetailPage() {
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [loading, setLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
+  const [isRemoveModalOpen, setIsRemoveModalOpen] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
 
   useEffect(() => {
     const fetchClientAndSessions = async () => {
@@ -96,6 +99,24 @@ export default function ClientDetailPage() {
     s.sessionDate.getFullYear() === selectedDate.getFullYear()
   );
 
+    const handleRemoveAthlete = async () => {
+    if (!uid) return;
+    setIsRemoving(true);
+    try {
+      await updateDoc(doc(db, 'users', uid), {
+        trainerId: null,
+        trainerName: null
+      });
+      navigate('/clients');
+    } catch (err) {
+      console.error("Error removing athlete:", err);
+      alert("Failed to remove athlete. Please try again.");
+    } finally {
+      setIsRemoving(false);
+      setIsRemoveModalOpen(false);
+    }
+  };
+
   const generatePdfReport = () => {
     if (!client) return;
     setIsExporting(true);
@@ -128,14 +149,23 @@ export default function ClientDetailPage() {
           <h1 className="text-3xl font-bold text-white mb-2">{client.name}</h1>
           <p className="text-gray-400">{client.email} • Goal: {client.fitnessGoal}</p>
         </div>
-        <button
-          onClick={generatePdfReport}
-          disabled={isExporting}
-          className="flex items-center gap-2 px-4 py-2.5 bg-[#00f3ff]/10 hover:bg-[#00f3ff]/20 text-[#00f3ff] border border-[#00f3ff]/30 hover:border-[#00f3ff]/60 rounded-xl transition-all font-medium text-sm shadow-[0_0_15px_rgba(0,243,255,0.08)] hover:shadow-[0_0_20px_rgba(0,243,255,0.18)] cursor-pointer disabled:opacity-50"
-        >
-          <Download size={18} />
-          {isExporting ? 'Generating PDF...' : 'Export Assessment (PDF)'}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={generatePdfReport}
+            disabled={isExporting}
+            className="flex items-center gap-2 px-4 py-2.5 bg-[#00f3ff]/10 hover:bg-[#00f3ff]/20 text-[#00f3ff] border border-[#00f3ff]/30 hover:border-[#00f3ff]/60 rounded-xl transition-all font-medium text-sm shadow-[0_0_15px_rgba(0,243,255,0.08)] hover:shadow-[0_0_20px_rgba(0,243,255,0.18)] cursor-pointer disabled:opacity-50"
+          >
+            <Download size={18} />
+            {isExporting ? 'Generating PDF...' : 'Export Assessment (PDF)'}
+          </button>
+          <button
+            onClick={() => setIsRemoveModalOpen(true)}
+            className="flex items-center gap-2 px-4 py-2.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 hover:border-rose-500/60 rounded-xl transition-all font-medium text-sm cursor-pointer"
+          >
+            <UserMinus size={18} />
+            Remove from Roster
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -203,6 +233,48 @@ export default function ClientDetailPage() {
           </div>
         </div>
       </div>
+    
+      {/* Confirm Remove from Roster Modal */}
+      <AnimatePresence>
+        {isRemoveModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="glass-panel w-full max-w-md p-6 sm:p-8 rounded-3xl border border-rose-500/20 shadow-2xl relative"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 flex items-center justify-center mb-4">
+                <UserMinus size={24} />
+              </div>
+
+              <h3 className="text-lg font-bold text-white mb-2">Remove {client.name} from Roster?</h3>
+              <p className="text-xs sm:text-sm text-gray-300 mb-6 leading-relaxed">
+                This athlete will return to independent training mode, and their workout sessions and telemetry will no longer be visible on your coach portal.
+              </p>
+
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsRemoveModalOpen(false)}
+                  disabled={isRemoving}
+                  className="py-2.5 px-4 rounded-xl border border-white/10 hover:bg-white/5 text-gray-300 text-xs font-semibold transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRemoveAthlete}
+                  disabled={isRemoving}
+                  className="py-2.5 px-5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {isRemoving ? 'Removing...' : 'Confirm Removal'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
