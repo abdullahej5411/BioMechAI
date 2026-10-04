@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { auth } from './firebase';
-import { onAuthStateChanged } from 'firebase/auth';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Menu } from 'lucide-react';
 
+import { AuthProvider, useAuth } from './context/AuthContext';
 import Sidebar from './components/Sidebar';
 import AuthPage from './pages/AuthPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
@@ -74,62 +73,68 @@ function Layout({ children }: { children: React.ReactNode }) {
 }
 
 // Protected Route wrapper
-function ProtectedRoute({ children, user, loading }: { children: React.ReactNode, user: any, loading: boolean }) {
-  if (loading) return <div className="min-h-screen bg-[#090b10] flex items-center justify-center"><div className="w-12 h-12 border-4 border-[#00f3ff] border-t-transparent rounded-full animate-spin"></div></div>;
-  if (!user) return <Navigate to="/auth" />;
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { currentUser, loading } = useAuth();
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#090b10] flex items-center justify-center">
+        <div className="w-12 h-12 border-4 border-[#00f3ff] border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
+  if (!currentUser) return <Navigate to="/auth" />;
   return <Layout>{children}</Layout>;
 }
 
-export default function App() {
-  const [currentUser, setCurrentUser] = useState<any | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setCurrentUser(user);
-      setLoading(false);
-    });
-    return () => unsubscribe();
-  }, []);
+function AppRoutes() {
+  const { currentUser, loading } = useAuth();
 
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/auth" element={currentUser && !loading ? <Navigate to="/" /> : <AuthPage />} />
-        <Route path="/forgot-password" element={currentUser && !loading ? <Navigate to="/" /> : <ForgotPasswordPage />} />
-        
-        <Route path="/" element={
-          <ProtectedRoute user={currentUser} loading={loading}>
-            <DashboardHome />
-          </ProtectedRoute>
-        } />
-        
-        <Route path="/clients" element={
-          <ProtectedRoute user={currentUser} loading={loading}>
-            <ClientListPage />
-          </ProtectedRoute>
-        } />
-        
-        <Route path="/client/:uid" element={
-          <ProtectedRoute user={currentUser} loading={loading}>
-            <ClientDetailPage />
-          </ProtectedRoute>
-        } />
+    <Routes>
+      <Route path="/auth" element={currentUser && !loading ? <Navigate to="/" /> : <AuthPage />} />
+      <Route path="/forgot-password" element={currentUser && !loading ? <Navigate to="/" /> : <ForgotPasswordPage />} />
+      
+      <Route path="/" element={
+        <ProtectedRoute>
+          <DashboardHome />
+        </ProtectedRoute>
+      } />
+      
+      <Route path="/clients" element={
+        <ProtectedRoute>
+          <ClientListPage />
+        </ProtectedRoute>
+      } />
+      
+      <Route path="/client/:uid" element={
+        <ProtectedRoute>
+          <ClientDetailPage />
+        </ProtectedRoute>
+      } />
 
-        <Route path="/session/:sessionId" element={
-          <ProtectedRoute user={currentUser} loading={loading}>
-            <SessionDetailPage />
-          </ProtectedRoute>
-        } />
-        
-        <Route path="/profile" element={
-          <ProtectedRoute user={currentUser} loading={loading}>
-            <ProfilePage />
-          </ProtectedRoute>
-        } />
+      <Route path="/session/:sessionId" element={
+        <ProtectedRoute>
+          <SessionDetailPage />
+        </ProtectedRoute>
+      } />
 
-        <Route path="*" element={<Navigate to="/" />} />
-      </Routes>
-    </BrowserRouter>
+      <Route path="/profile" element={
+        <ProtectedRoute>
+          <ProfilePage />
+        </ProtectedRoute>
+      } />
+      
+      <Route path="*" element={<Navigate to="/" />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
