@@ -283,7 +283,30 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
   doc.text('AI-Powered Biomechanical Analysis & Athletic Assessment Platform', 62, pageHeight - 10);
   doc.text(`Page 1 of 1`, pageWidth - 28, pageHeight - 10);
 
-  // Save PDF
+  // Save PDF using DOM-attached anchor (Fixes Chromium blob UUID download bug)
   const cleanName = (athlete.name || 'Athlete').replace(/[^a-zA-Z0-9]/g, '_');
-  doc.save(`BioMechAI_Assessment_${cleanName}.pdf`);
+  const filename = `BioMechAI_Assessment_${cleanName}.pdf`;
+
+  try {
+    const blob = doc.output('blob');
+    const pdfBlob = new Blob([blob], { type: 'application/pdf' });
+    const blobUrl = URL.createObjectURL(pdfBlob);
+
+    const downloadLink = document.createElement('a');
+    downloadLink.href = blobUrl;
+    downloadLink.download = filename;
+    downloadLink.style.display = 'none';
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+
+    setTimeout(() => {
+      if (document.body.contains(downloadLink)) {
+        document.body.removeChild(downloadLink);
+      }
+      URL.revokeObjectURL(blobUrl);
+    }, 1500);
+  } catch (err) {
+    console.warn("Direct DOM blob download fallback to doc.save:", err);
+    doc.save(filename);
+  }
 }
