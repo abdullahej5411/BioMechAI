@@ -13,13 +13,15 @@ export default function ForgotPasswordPage() {
   
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(''); setToastMessage(null); setLoading(true);
+    setError(''); 
+    setToastMessage(null); 
+    setLoading(true);
 
     try {
-      if (!email) throw new Error('Please enter your email.');
-      await sendPasswordResetEmail(auth, email);
-      setToastMessage('Password reset link sent to your email.');
-      setTimeout(() => setToastMessage(null), 3000);
+      if (!email.trim()) throw new Error('Please enter your email.');
+      await sendPasswordResetEmail(auth, email.trim());
+      setToastMessage('Password reset link sent! Please check your inbox.');
+      setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
       setError(err.message || 'Failed to send reset link');
     } finally {
@@ -67,7 +69,7 @@ export default function ForgotPasswordPage() {
               Reset Password
             </h2>
             <p className="text-gray-400 mt-2 text-sm text-center">
-              Enter your email to receive a recovery link
+              Enter your registered email address to receive password reset instructions.
             </p>
           </div>
 
@@ -82,7 +84,14 @@ export default function ForgotPasswordPage() {
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="relative">
               <Mail className="absolute left-4 top-3.5 text-gray-400" size={20} />
-              <input type="email" placeholder="Email Address" value={email} onChange={e => setEmail(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-12 pr-4 text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" required />
+              <input 
+                type="email" 
+                placeholder="Email Address" 
+                value={email} 
+                onChange={e => setEmail(e.target.value)} 
+                className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-12 pr-4 text-white focus:border-[#00f3ff] focus:shadow-[0_0_15px_rgba(0,243,255,0.2)] outline-none transition-all placeholder:text-gray-500" 
+                required 
+              />
             </div>
 
             <button disabled={loading} type="submit" className="w-full btn-primary py-4 rounded-xl flex items-center justify-center gap-2 mt-4 text-lg disabled:opacity-50">

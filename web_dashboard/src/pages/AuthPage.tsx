@@ -1,7 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { auth, db } from '../firebase';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
+import { 
+  signInWithEmailAndPassword, 
+  createUserWithEmailAndPassword, 
+  sendEmailVerification, 
+  signOut 
+} from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, User, ArrowRight, Shield, Activity, Target, ChevronDown, Check } from 'lucide-react';
@@ -37,6 +42,8 @@ export default function AuthPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [showResend, setShowResend] = useState(false);
+  const [resendLoading, setResendLoading] = useState(false);
   
   const navigate = useNavigate();
 
@@ -52,11 +59,21 @@ export default function AuthPage() {
     e.preventDefault();
     setError('');
     setMsg('');
+    setShowResend(false);
     setLoading(true);
 
     try {
       if (isLogin) {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+        
+        // Strict Email Verification Guard
+        if (!cred.user.emailVerified) {
+          await signOut(auth);
+          setError(`Your email (${email.trim()}) is not verified yet. Please check your inbox (or spam folder) and click the activation link before signing in.`);
+          setShowResend(true);
+          return;
+        }
+
         navigate('/');
       } else {
         if (!name.trim()) throw new Error('Please enter your full name.');
@@ -93,12 +110,52 @@ export default function AuthPage() {
           });
         }
 
-        navigate('/');
+        // Send Email Verification and immediately sign out
+        await sendEmailVerification(cred.user);
+        await signOut(auth);
+
+        // Switch to sign-in view and prompt user
+        setIsLogin(true);
+        setPassword('');
+        setConfirmPassword('');
+        setMsg(`Account created successfully! A verification link has been sent to ${email.trim()}. Please click the link in your email to activate your account before signing in.`);
+        setShowResend(true);
       }
     } catch (err: any) {
       setError(err.message || 'Authentication failed');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!email.trim()) {
+      setError('Please enter your email address to resend the verification link.');
+      return;
+    }
+    if (!password) {
+      setError('Please enter your password so we can authenticate and resend your activation link.');
+      return;
+    }
+
+    setResendLoading(true);
+    setError('');
+    setMsg('');
+
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      if (cred.user.emailVerified) {
+        navigate('/');
+        return;
+      }
+      await sendEmailVerification(cred.user);
+      await signOut(auth);
+      setMsg(`A new verification link has been sent to ${email.trim()}. Please check your inbox and spam folder.`);
+      setShowResend(false);
+    } catch (err: any) {
+      setError(err.message || 'Failed to resend verification email.');
+    } finally {
+      setResendLoading(false);
     }
   };
 
@@ -131,7 +188,17 @@ export default function AuthPage() {
           <AnimatePresence mode="wait">
             {error && (
               <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="bg-red-500/10 border border-red-500/30 text-red-400 p-3 rounded-xl mb-4 text-xs sm:text-sm text-center">
-                {error}
+                <div>{error}</div>
+                {showResend && isLogin && (
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    disabled={resendLoading}
+                    className="mt-2 text-xs text-[#00f3ff] hover:text-white underline underline-offset-4 transition-colors font-medium cursor-pointer disabled:opacity-50 block mx-auto"
+                  >
+                    {resendLoading ? 'Sending link...' : "Didn't receive it? Resend Verification Email"}
+                  </button>
+                )}
               </motion.div>
             )}
             {msg && (
@@ -358,7 +425,15 @@ export default function AuthPage() {
           <div className="mt-5 text-center border-t border-white/5 pt-3.5">
             <p className="text-xs text-gray-400">
               {isLogin ? "Don't have an account? " : "Already have an account? "}
-              <button onClick={() => { setIsLogin(!isLogin); setError(''); }} className="text-[#00f3ff] font-semibold hover:text-white transition-colors ml-1 cursor-pointer">
+              <button 
+                onClick={() => { 
+                  setIsLogin(!isLogin); 
+                  setError(''); 
+                  setMsg(''); 
+                  setShowResend(false); 
+                }} 
+                className="text-[#00f3ff] font-semibold hover:text-white transition-colors ml-1 cursor-pointer"
+              >
                 {isLogin ? 'Sign Up' : 'Sign In'}
               </button>
             </p>

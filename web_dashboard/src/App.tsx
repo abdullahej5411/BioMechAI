@@ -72,7 +72,7 @@ function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 
-// Protected Route wrapper
+// Protected Route wrapper - Guarantees only verified users access the portal
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { currentUser, loading } = useAuth();
   if (loading) {
@@ -82,17 +82,19 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (!currentUser) return <Navigate to="/auth" />;
+  // If not signed in or email is not verified, redirect to /auth
+  if (!currentUser || !currentUser.emailVerified) return <Navigate to="/auth" />;
   return <Layout>{children}</Layout>;
 }
 
 function AppRoutes() {
   const { currentUser, loading } = useAuth();
+  const isVerifiedUser = Boolean(currentUser && currentUser.emailVerified);
 
   return (
     <Routes>
-      <Route path="/auth" element={currentUser && !loading ? <Navigate to="/" /> : <AuthPage />} />
-      <Route path="/forgot-password" element={currentUser && !loading ? <Navigate to="/" /> : <ForgotPasswordPage />} />
+      <Route path="/auth" element={isVerifiedUser && !loading ? <Navigate to="/" /> : <AuthPage />} />
+      <Route path="/forgot-password" element={isVerifiedUser && !loading ? <Navigate to="/" /> : <ForgotPasswordPage />} />
       
       <Route path="/" element={
         <ProtectedRoute>
