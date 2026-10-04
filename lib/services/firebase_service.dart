@@ -12,6 +12,16 @@ class FirebaseService {
   Future<UserModel?> getCurrentUser() async {
     User? user = _auth.currentUser;
     if (user != null) {
+      try {
+        await user.reload();
+        user = _auth.currentUser;
+      } catch (_) {}
+      
+      // Block unverified accounts from auto-login
+      if (user == null || !user.emailVerified) {
+        return null;
+      }
+
       UserModel? data = await getUserData(user.uid);
       if (data != null) return data;
       // Self-heal profile if Firestore document is missing
@@ -45,15 +55,25 @@ class FirebaseService {
   Future<UserModel?> login(String email, String password) async {
     try {
       UserCredential cred = await _auth.signInWithEmailAndPassword(email: email, password: password);
-      if (cred.user != null) {
-        UserModel? user = await getUserData(cred.user!.uid);
-        if (user != null) return user;
+      final user = cred.user;
+      if (user != null) {
+        // Enforce email verification check
+        if (!user.emailVerified) {
+          await _auth.signOut();
+          throw FirebaseAuthException(
+            code: 'email-not-verified',
+            message: 'Your email address is not verified yet. Please check your inbox or spam folder.',
+          );
+        }
+
+        UserModel? userData = await getUserData(user.uid);
+        if (userData != null) return userData;
         // Self-heal: Auth account existed, but Firestore document was missing/disabled
         final fallbackUser = UserModel(
-          uid: cred.user!.uid,
-          email: cred.user!.email ?? email,
-          name: cred.user!.displayName?.isNotEmpty == true
-              ? cred.user!.displayName!
+          uid: user.uid,
+          email: user.email ?? email,
+          name: user.displayName?.isNotEmpty == true
+              ? user.displayName!
               : (email.contains('@') ? email.split('@')[0] : 'Athlete'),
           heightCm: 175.0,
           weightKg: 70.0,
@@ -89,14 +109,15 @@ class FirebaseService {
   }) async {
     try {
       UserCredential cred = await _auth.createUserWithEmailAndPassword(email: email, password: password);
-      if (cred.user != null) {
+      final user = cred.user;
+      if (user != null) {
         double safeHeight = heightCm > 0 ? heightCm : 170.0;
         double safeWeight = weightKg > 0 ? weightKg : 70.0;
         double bmi = safeWeight / ((safeHeight / 100) * (safeHeight / 100));
         if (bmi.isInfinite || bmi.isNaN) bmi = 22.0;
 
         UserModel newUser = UserModel(
-          uid: cred.user!.uid,
+          uid: user.uid,
           email: email,
           name: name.isNotEmpty ? name : (email.contains('@') ? email.split('@')[0] : 'Athlete'),
           heightCm: safeHeight,
@@ -112,14 +133,31 @@ class FirebaseService {
           await _firestore.collection('users').doc(newUser.uid).set(newUser.toMap());
         } catch (e) {
           print('[FirebaseService] Firestore registration notice (API may be disabled): $e');
-          // Auth account was already created. Return newUser to allow continued app access.
         }
+
+        // Send Email Verification and immediately sign out
+        await user.sendEmailVerification();
+        await _auth.signOut();
+
         return newUser;
       }
     } catch (e) {
       rethrow;
     }
     return null;
+  }
+
+  Future<void> resendVerificationEmail(String email, String password) async {
+    try {
+      UserCredential cred = await _auth.signInWithEmailAndPassword(email: email, password: password);
+      final user = cred.user;
+      if (user != null) {
+        await user.sendEmailVerification();
+        await _auth.signOut();
+      }
+    } catch (e) {
+      rethrow;
+    }
   }
 
   Future<void> logout() async {

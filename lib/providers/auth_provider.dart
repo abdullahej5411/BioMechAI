@@ -63,7 +63,7 @@ class AuthProvider extends ChangeNotifier {
     _setLoading(true);
     _error = null;
     try {
-      _currentUser = await _firebaseService.register(
+      final user = await _firebaseService.register(
         email: email,
         password: password,
         name: name,
@@ -73,15 +73,30 @@ class AuthProvider extends ChangeNotifier {
         fitnessGoal: fitnessGoal,
         role: role,
       );
-      if (_currentUser == null) {
+      // Keep currentUser null because account must be verified before login
+      _currentUser = null;
+      if (user == null) {
         _error = 'Registration could not be completed. Please try again.';
       }
       _setLoading(false);
-      return _currentUser != null;
+      return user != null;
     } catch (e) {
       _error = _getFriendlyErrorMessage(e.toString());
       _setLoading(false);
       return false;
+    }
+  }
+
+  Future<void> resendVerification(String email, String password) async {
+    _setLoading(true);
+    _error = null;
+    try {
+      await _firebaseService.resendVerificationEmail(email, password);
+      _setLoading(false);
+    } catch (e) {
+      _error = _getFriendlyErrorMessage(e.toString());
+      _setLoading(false);
+      rethrow;
     }
   }
 
@@ -124,7 +139,9 @@ class AuthProvider extends ChangeNotifier {
   }
 
   String _getFriendlyErrorMessage(String errorString, {bool isReset = false}) {
-    if (errorString.contains('invalid-credential') || errorString.contains('wrong-password')) {
+    if (errorString.contains('email-not-verified')) {
+      return 'Your email is not verified yet. Please check your inbox or spam folder.';
+    } else if (errorString.contains('invalid-credential') || errorString.contains('wrong-password')) {
       return isReset ? 'This email is not registered.' : 'Incorrect email or password.';
     } else if (errorString.contains('user-not-found')) {
       return 'This email is not registered.';

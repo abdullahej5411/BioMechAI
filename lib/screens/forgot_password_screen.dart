@@ -40,7 +40,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               ],
             ),
             content: const Text(
-              'A password reset link has been sent to your registered email address.',
+              'A password reset link has been sent to your registered email address.\n\nNote: You must have an activated, verified account to sign in after resetting your password.',
               style: TextStyle(color: AppTheme.text),
             ),
             actions: [
@@ -138,7 +138,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Enter the email address associated with your account and we\'ll send you a link to reset your password.',
+                  'Enter the email address associated with your verified account and we\'ll send you a link to reset your password.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppTheme.muted, fontSize: 16),
                 ),

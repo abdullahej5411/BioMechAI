@@ -12,19 +12,12 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
-  bool _isTrainer = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<AuthProvider>(context, listen: false).clearError();
-    });
-  }
-  final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   final _confirmPassCtrl = TextEditingController();
+  final _nameCtrl = TextEditingController();
+  bool _isTrainer = false;
+  
   final _heightCtrl = TextEditingController();
   final _weightCtrl = TextEditingController();
   final _ageCtrl = TextEditingController();
@@ -57,11 +50,34 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
 
     if (success && mounted) {
-      if (_isTrainer) {
-        Navigator.pushReplacementNamed(context, AppRoutes.trainer);
-      } else {
-        Navigator.pushReplacementNamed(context, AppRoutes.home);
-      }
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          backgroundColor: AppTheme.card,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.mark_email_unread_outlined, color: AppTheme.blue),
+              SizedBox(width: 8),
+              Text('Verify Your Email', style: TextStyle(color: Colors.white)),
+            ],
+          ),
+          content: Text(
+            'Account created successfully! We have sent an activation link to ${_emailCtrl.text.trim()}.\n\nPlease open your email, verify your account, and then log in.',
+            style: const TextStyle(color: AppTheme.text),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                Navigator.pushReplacementNamed(context, AppRoutes.login);
+              },
+              child: const Text('Proceed to Login', style: TextStyle(color: AppTheme.blue, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      );
     }
   }
 
