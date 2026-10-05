@@ -5,6 +5,8 @@ import '../providers/auth_provider.dart';
 import '../services/firebase_service.dart';
 import '../models/workout_session_model.dart';
 import '../utils/app_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'session_detail_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({Key? key}) : super(key: key);
@@ -30,6 +32,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final sessions = await _firebaseService.getRecentSessions(auth.currentUser!.uid, limit: 50);
       
       final withFeedback = sessions.where((s) => s.trainerFeedback != null && s.trainerFeedback!.isNotEmpty).toList();
+
+      // Mark all displayed feedback as read in local preferences
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final readKeys = (prefs.getStringList('read_feedback_keys') ?? []).toSet();
+        for (var s in withFeedback) {
+          if (s.trainerFeedback != null) {
+            readKeys.add('${s.sessionId}_${s.trainerFeedback.hashCode}');
+          }
+        }
+        await prefs.setStringList('read_feedback_keys', readKeys.toList());
+      } catch (_) {}
       
       if (mounted) {
         setState(() {
@@ -67,8 +81,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     final session = _notifications[index];
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => SessionDetailScreen(session: session),
+                            ),
+                          );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -101,12 +125,28 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             ),
                             const SizedBox(height: 12),
                             Divider(color: AppTheme.border.withOpacity(0.5)),
-                            const SizedBox(height: 4),
-                            Text(
-                              'From session: ${session.exerciseCount} exercises • ${session.totalReps} reps',
-                              style: const TextStyle(color: AppTheme.muted, fontSize: 12),
-                            ),
-                          ],
+                            const SizedBox(height: 6),
+                            Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'From session: ${session.exerciseCount} exercises • ${session.totalReps} reps',
+                                    style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+                                  ),
+                                  const Row(
+                                    children: [
+                                      Text(
+                                        'View Session',
+                                        style: TextStyle(color: AppTheme.blue, fontSize: 12, fontWeight: FontWeight.bold),
+                                      ),
+                                      SizedBox(width: 4),
+                                      Icon(Icons.arrow_forward_ios, size: 11, color: AppTheme.blue),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     );

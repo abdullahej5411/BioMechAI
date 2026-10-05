@@ -10,6 +10,7 @@ import '../widgets/session_card.dart';
 import '../services/notification_service.dart';
 import 'history_screen.dart';
 import 'session_detail_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({Key? key}) : super(key: key);
@@ -22,6 +23,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final FirebaseService _firebaseService = FirebaseService();
   List<SessionModel> _recentSessions = [];
   bool _isLoading = true;
+  int _unreadFeedbackCount = 0;
 
   @override
   void initState() {
@@ -36,9 +38,19 @@ class _HomeScreenState extends State<HomeScreen> {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     if (auth.currentUser != null) {
       final sessions = await _firebaseService.getRecentSessions(auth.currentUser!.uid, limit: 365);
+      
+      int unread = 0;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final readKeys = (prefs.getStringList('read_feedback_keys') ?? []).toSet();
+        final withFeedback = sessions.where((s) => s.trainerFeedback != null && s.trainerFeedback!.isNotEmpty).toList();
+        unread = withFeedback.where((s) => !readKeys.contains('${s.sessionId}_${s.trainerFeedback.hashCode}')).length;
+      } catch (_) {}
+
       if (mounted) {
         setState(() {
           _recentSessions = sessions;
+          _unreadFeedbackCount = unread;
           _isLoading = false;
         });
       }
@@ -70,8 +82,20 @@ class _HomeScreenState extends State<HomeScreen> {
         title: Text('Hello, ${user.name.split(' ').first}!'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.notifications_active),
-            onPressed: () => Navigator.pushNamed(context, AppRoutes.notifications),
+            icon: _unreadFeedbackCount > 0
+                ? Badge.count(
+                    count: _unreadFeedbackCount,
+                    backgroundColor: AppTheme.blue,
+                    textColor: Colors.black,
+                    child: const Icon(Icons.notifications_active),
+                  )
+                : const Icon(Icons.notifications_active),
+            onPressed: () async {
+              await Navigator.pushNamed(context, AppRoutes.notifications);
+              if (mounted) {
+                _loadData();
+              }
+            },
           ),
           IconButton(
             icon: const Icon(Icons.person),
