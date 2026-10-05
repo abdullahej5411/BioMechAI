@@ -62,23 +62,18 @@ class VoiceCoachingService {
 
   VoiceCuePriority _classifyPriority(String cue) {
     final lower = cue.toLowerCase();
-    if (lower.contains("push your knees") ||
-        lower.contains("step back") ||
-        lower.contains("warn") ||
-        lower.contains("tighten your core") ||
-        lower.contains("lift your hips") ||
-        lower.contains("tuck your elbows") ||
-        lower.contains("pin your elbows") ||
-        lower.contains("keep your back straight") ||
-        lower.contains("stand tall") ||
-        lower.contains("lower your hips") ||
-        lower.contains("drive your knees") ||
-        lower.contains("torso upright")) {
-      return VoiceCuePriority.safety;
-    } else if (lower.startsWith("rep") || lower.startsWith("starting") || lower.startsWith("resuming")) {
+    if (lower.startsWith("rep ") ||
+        lower.startsWith("starting ") ||
+        lower.startsWith("resuming ") ||
+        lower.endsWith("seconds held")) {
       return VoiceCuePriority.milestone;
-    } else {
+    } else if (lower.contains("good form") ||
+        lower.contains("great") ||
+        lower.contains("keep going")) {
       return VoiceCuePriority.recovery;
+    } else {
+      // All corrective cues, injury warnings, form alerts, and camera framing instructions
+      return VoiceCuePriority.safety;
     }
   }
 

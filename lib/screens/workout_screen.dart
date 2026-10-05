@@ -74,6 +74,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   bool _isPlankGoodPosition = false;
   int _savedPlankHoldSeconds = 0;
   int _lastAnnouncedPlankMilestone = 0;
+  String? _localFormError;
 
   String _formatPlankTime(int seconds) {
     final m = seconds ~/ 60;
@@ -368,11 +369,35 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       if (_recognitionService.confirmedExercise != null) {
         final exerciseName = _recognitionService.confirmedExercise!;
         final telemetry = _wsService.currentTelemetry;
-        final bool isClean = telemetry != null ? (!telemetry.hasWarning && telemetry.isTrackingValid) : true;
-        final double currentScore = isClean ? 95.0 : 50.0;
 
-        if (telemetry != null) {
+        // On-Device Kinematic Validation (Edge-Cloud Hybrid Fallback)
+        final localValidation = _validationService.validate(pose, exerciseName);
+
+        final bool isClean = telemetry != null 
+            ? (!telemetry.hasWarning && telemetry.isTrackingValid) 
+            : (exerciseName == "Plank" ? _isPlankGoodPosition : localValidation.isValid);
+        final double currentScore = isClean ? (telemetry != null ? 95.0 : localValidation.score) : 50.0;
+
+        // Skeleton Visual Color: Crimson Red (#F85149) on warning/invalid, Lime Green (#3FB950) on valid
+        if (exerciseName == "Plank") {
+          _skeletonMode = _isPlankGoodPosition ? SkeletonMode.valid : SkeletonMode.invalid;
+        } else if (telemetry != null) {
           _skeletonMode = telemetry.hasWarning ? SkeletonMode.invalid : SkeletonMode.valid;
+        } else {
+          _skeletonMode = localValidation.isValid ? SkeletonMode.valid : SkeletonMode.invalid;
+        }
+
+        // Maintain local form error message & offline voice safety cues
+        if (exerciseName == "Plank") {
+          _localFormError = _isPlankGoodPosition ? null : "Form Break: Check hips & spine alignment";
+        } else if (telemetry == null) {
+          _localFormError = localValidation.isValid ? null : "Form Alert: ${localValidation.errors.first}";
+          // Offline Edge Voice Coaching: Dispatch corrective cue
+          if (!localValidation.isValid && localValidation.errors.isNotEmpty) {
+            _voiceCoaching.processVoiceCue(localValidation.errors.first);
+          }
+        } else {
+          _localFormError = null;
         }
 
         double? primaryAngle = _getPrimaryAngle(pose, exerciseName);
@@ -393,6 +418,16 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
             setState(() {
               _isPlankGoodPosition = isGoodPosition;
             });
+
+          // Voice corrective cue on posture break
+          if (!isGoodPosition && isInFrame) {
+            final String plankCue = (primaryAngle != null && primaryAngle < 150.0)
+                ? "Raise your hips, keep your body straight!"
+                : (primaryAngle != null && primaryAngle > 195.0
+                    ? "Lower your hips into a straight line!"
+                    : "Raise your hips, keep your body straight!");
+            _voiceCoaching.processVoiceCue(plankCue);
+          }
           } else {
             _isPlankGoodPosition = isGoodPosition;
           }
@@ -495,6 +530,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     _isPlankGoodPosition = false;
     _savedPlankHoldSeconds = 0;
     _lastAnnouncedPlankMilestone = 0;
+    _localFormError = null;
     
     _currentExerciseBlock = ExerciseBlock(
       exerciseName: name,
@@ -857,7 +893,11 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                               builder: (context, telemetry, _) {
                                 SkeletonMode mode = _skeletonMode;
                                 if (telemetry != null) {
-                                  mode = telemetry.hasWarning ? SkeletonMode.invalid : SkeletonMode.valid;
+                                  if (_recognitionService.confirmedExercise == "Plank") {
+                                    mode = _isPlankGoodPosition ? SkeletonMode.valid : SkeletonMode.invalid;
+                                  } else {
+                                    mode = telemetry.hasWarning ? SkeletonMode.invalid : SkeletonMode.valid;
+                                  }
                                 }
                                 return CustomPaint(
                                   painter: SkeletonPainter(
@@ -1149,7 +1189,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                           final bool shouldShowReconnectWarning = isDisconnected && _isDetectingNewExercise && !_manuallySelected;
                           final bool isWarning = shouldShowReconnectWarning || 
                               (_isOutOfFramePaused) || 
-                              (isPlank ? !_isPlankGoodPosition : (telemetry?.hasWarning ?? false));
+                              (isPlank ? !_isPlankGoodPosition : (telemetry?.hasWarning ?? (_localFormError != null)));
                           
                           String feedbackMsg;
                           if (shouldShowReconnectWarning) {
@@ -1158,10 +1198,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                             feedbackMsg = _feedback;
                           } else if (isPlank) {
                             feedbackMsg = _isPlankGoodPosition
-                                ? "Good plank alignment — timer running (${_formatPlankTime(_plankHoldSeconds)})"
-                                : (telemetry?.alertMessage ?? "Form Break: Check hips & spine alignment");
+                                ? "Good plank alignment • timer running (${_formatPlankTime(_plankHoldSeconds)})"
+                                : (telemetry?.alertMessage ?? (_localFormError ?? "Form Break: Check hips & spine alignment"));
                           } else {
-                            feedbackMsg = telemetry?.alertMessage ?? _feedback;
+                            feedbackMsg = telemetry?.alertMessage ?? (_localFormError ?? _feedback);
                           }
                                   
                           final Color feedbackBg = isWarning ? AppTheme.red.withOpacity(0.2) : AppTheme.green.withOpacity(0.2);
