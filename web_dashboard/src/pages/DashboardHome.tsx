@@ -1,13 +1,31 @@
-import { useEffect, useState, useRef } from 'react';
+﻿import { useEffect, useState, useRef, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { db } from '../firebase';
 import { collection, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
 import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, Activity, Flame, Users, ChevronDown, Check, Download, Mail, X, UserCheck, Shield } from 'lucide-react';
+import { 
+  Target, 
+  Activity, 
+  Flame, 
+  Users, 
+  ChevronDown, 
+  Check, 
+  Download, 
+  Mail, 
+  X, 
+  UserCheck, 
+  Shield,
+  Clock,
+  Dumbbell,
+  MessageSquare,
+  ArrowRight
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { generateAssessmentPdf } from '../utils/pdfExport';
 
 export default function DashboardHome() {
+  const navigate = useNavigate();
   const { currentUser, userProfile, refreshProfile } = useAuth();
   const isCoach = userProfile?.role === 'trainer';
 
@@ -196,6 +214,13 @@ export default function DashboardHome() {
     reps: s.totalValidReps || 0
   }));
 
+  // Chronologically sorted sessions (most recent first) for Workout History Log
+  const recentSessionsDesc = useMemo(() => {
+    return [...sessions].sort((a, b) => b.sessionDate.getTime() - a.sessionDate.getTime());
+  }, [sessions]);
+
+  const targetUid = isCoach ? selectedClient?.uid : currentUser?.uid;
+
   const containerVariants = {
     hidden: { opacity: 0 },
     show: {
@@ -220,7 +245,7 @@ export default function DashboardHome() {
   return (
     <motion.div 
       variants={containerVariants} initial="hidden" animate="show"
-      className="p-8 max-w-7xl mx-auto space-y-8"
+      className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 sm:space-y-8"
     >
       {/* Pending Coaching Invitation Banner for Athletes */}
       {!isCoach && userProfile?.pendingCoachRequest && (
@@ -270,13 +295,14 @@ export default function DashboardHome() {
           </div>
         </motion.div>
       )}
+
       {/* Top Header Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-white mb-2">
+          <h1 className="text-2xl sm:text-3xl font-bold text-white mb-1.5">
             {isCoach ? 'Trainer Overview' : 'Athlete Overview'}
           </h1>
-          <p className="text-gray-400">
+          <p className="text-xs sm:text-sm text-gray-400">
             {isCoach 
               ? 'Viewing bio-mechanical data for your selected client.' 
               : 'Viewing your personal bio-mechanical workout data and performance analytics.'}
@@ -374,7 +400,7 @@ export default function DashboardHome() {
             <button
               onClick={handleExportMyPdf}
               disabled={isExporting}
-              className="flex items-center gap-2 px-4 py-2.5 bg-[#00f3ff]/10 hover:bg-[#00f3ff]/20 text-[#00f3ff] border border-[#00f3ff]/30 hover:border-[#00f3ff]/60 rounded-xl transition-all font-medium text-sm shadow-[0_0_15px_rgba(0,243,255,0.08)] hover:shadow-[0_0_20px_rgba(0,243,255,0.18)] cursor-pointer disabled:opacity-50 shrink-0"
+              className="flex items-center gap-2 px-4 py-2.5 bg-[#00f3ff]/10 hover:bg-[#00f3ff]/20 text-[#00f3ff] border border-[#00f3ff]/30 hover:border-[#00f3ff]/60 rounded-xl transition-all font-medium text-xs sm:text-sm shadow-[0_0_15px_rgba(0,243,255,0.08)] hover:shadow-[0_0_20px_rgba(0,243,255,0.18)] cursor-pointer disabled:opacity-50 shrink-0"
             >
               <Download size={16} />
               <span>{isExporting ? 'Generating PDF...' : 'Download Assessment (PDF)'}</span>
@@ -384,54 +410,54 @@ export default function DashboardHome() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <motion.div variants={itemVariants} className="glass-panel glass-panel-hover p-6 rounded-2xl relative overflow-hidden">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
+        <motion.div variants={itemVariants} className="glass-panel glass-panel-hover p-5 sm:p-6 rounded-2xl relative overflow-hidden">
           <div className="absolute -right-4 -top-4 text-white/5"><Activity size={100} /></div>
-          <div className="flex items-center gap-4 mb-4">
-            <div className="p-3 bg-[#00f3ff]/10 rounded-xl text-[#00f3ff]"><Activity size={24} /></div>
-            <h3 className="text-gray-400 font-medium">Total Workouts</h3>
+          <div className="flex items-center gap-3 sm:gap-4 mb-3 sm:mb-4">
+            <div className="p-2.5 sm:p-3 bg-[#00f3ff]/10 rounded-xl text-[#00f3ff]"><Activity size={22} /></div>
+            <h3 className="text-gray-400 font-medium text-xs sm:text-sm">Total Workouts</h3>
           </div>
-          <p className="text-4xl font-bold text-white">{sessions.length}</p>
+          <p className="text-3xl sm:text-4xl font-bold text-white">{sessions.length}</p>
         </motion.div>
 
-        <motion.div variants={itemVariants} className="glass-panel glass-panel-hover p-6 rounded-2xl relative overflow-hidden">
+        <motion.div variants={itemVariants} className="glass-panel glass-panel-hover p-5 sm:p-6 rounded-2xl relative overflow-hidden">
           <div className="absolute -right-4 -top-4 text-white/5"><Target size={100} /></div>
-          <div className="flex items-center gap-4 mb-4">
-            <div className="p-3 bg-emerald-500/10 rounded-xl text-emerald-400"><Target size={24} /></div>
-            <h3 className="text-gray-400 font-medium">Avg Form Score</h3>
+          <div className="flex items-center gap-3 sm:gap-4 mb-3 sm:mb-4">
+            <div className="p-2.5 sm:p-3 bg-emerald-500/10 rounded-xl text-emerald-400"><Target size={22} /></div>
+            <h3 className="text-gray-400 font-medium text-xs sm:text-sm">Avg Form Score</h3>
           </div>
           <div className="flex items-baseline gap-2">
-            <p className="text-4xl font-bold text-white">{avgScore}</p>
-            <span className="text-gray-500">/ 100</span>
+            <p className="text-3xl sm:text-4xl font-bold text-white">{avgScore}</p>
+            <span className="text-gray-500 text-xs sm:text-sm">/ 100</span>
           </div>
         </motion.div>
 
-        <motion.div variants={itemVariants} className="glass-panel glass-panel-hover p-6 rounded-2xl relative overflow-hidden">
+        <motion.div variants={itemVariants} className="glass-panel glass-panel-hover p-5 sm:p-6 rounded-2xl relative overflow-hidden sm:col-span-2 md:col-span-1">
           <div className="absolute -right-4 -top-4 text-white/5"><Flame size={100} /></div>
-          <div className="flex items-center gap-4 mb-4">
-            <div className="p-3 bg-amber-500/10 rounded-xl text-amber-400"><Flame size={24} /></div>
-            <h3 className="text-gray-400 font-medium">Total Valid Reps</h3>
+          <div className="flex items-center gap-3 sm:gap-4 mb-3 sm:mb-4">
+            <div className="p-2.5 sm:p-3 bg-amber-500/10 rounded-xl text-amber-400"><Flame size={22} /></div>
+            <h3 className="text-gray-400 font-medium text-xs sm:text-sm">Total Valid Reps</h3>
           </div>
-          <p className="text-4xl font-bold text-white">{totalValidReps}</p>
+          <p className="text-3xl sm:text-4xl font-bold text-white">{totalValidReps}</p>
         </motion.div>
       </div>
 
       {/* Form Progression Chart */}
-      <motion.div variants={itemVariants} className="glass-panel p-6 rounded-2xl">
-        <h2 className="text-xl font-bold text-white mb-2 flex items-center gap-2">
-          <span className="w-2 h-6 bg-[#00f3ff] rounded-full inline-block"></span>
+      <motion.div variants={itemVariants} className="glass-panel p-5 sm:p-6 rounded-2xl">
+        <h2 className="text-lg sm:text-xl font-bold text-white mb-1.5 flex items-center gap-2">
+          <span className="w-2 h-5 sm:h-6 bg-[#00f3ff] rounded-full inline-block"></span>
           Form Progression
         </h2>
-        <p className="text-sm text-gray-400 mb-6">
+        <p className="text-xs sm:text-sm text-gray-400 mb-6 leading-relaxed">
           This graph tracks your average form score (0-100) across your most recent sessions. The X-axis represents your sessions chronologically (S1 being the oldest shown, up to S10), and the Y-axis shows the overall form quality calculated by the AI for each session. A rising trend indicates improving technique.
         </p>
 
         {chartData.length === 0 ? (
-          <div className="h-64 flex items-center justify-center text-gray-500">
+          <div className="h-56 sm:h-64 flex items-center justify-center text-gray-500 text-xs sm:text-sm">
             No workout session data recorded yet.
           </div>
         ) : (
-          <div className="h-72 w-full">
+          <div className="h-64 sm:h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData}>
                 <defs>
@@ -441,8 +467,8 @@ export default function DashboardHome() {
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
-                <XAxis dataKey="name" stroke="#6b7280" />
-                <YAxis stroke="#6b7280" domain={[0, 100]} />
+                <XAxis dataKey="name" stroke="#6b7280" tick={{ fontSize: 12 }} />
+                <YAxis stroke="#6b7280" domain={[0, 100]} tick={{ fontSize: 12 }} />
                 <Tooltip 
                   contentStyle={{ backgroundColor: '#090b10', borderColor: '#ffffff20', borderRadius: '12px' }}
                   labelStyle={{ color: '#fff' }}
@@ -450,6 +476,127 @@ export default function DashboardHome() {
                 <Area type="monotone" dataKey="score" stroke="#00f3ff" strokeWidth={3} fillOpacity={1} fill="url(#scoreGrad)" />
               </AreaChart>
             </ResponsiveContainer>
+          </div>
+        )}
+      </motion.div>
+
+      {/* Workout Sessions History Section */}
+      <motion.div variants={itemVariants} className="glass-panel p-5 sm:p-6 rounded-2xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+          <div>
+            <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+              <span className="w-2 h-5 sm:h-6 bg-[#00f3ff] rounded-full inline-block"></span>
+              <span>{isCoach ? (selectedClient?.name ? `${selectedClient.name}'s Workout History` : 'Workout History') : 'Your Workout History'}</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-gray-400 mt-1">
+              {isCoach 
+                ? 'Review chronological workout sessions and biomechanical form breakdown for this client.' 
+                : 'Browse your past sessions, review rep telemetry, and view personal coach feedback.'}
+            </p>
+          </div>
+          <span className="text-xs px-3 py-1 rounded-full bg-white/5 text-gray-400 border border-white/10 font-medium self-start sm:self-auto">
+            {recentSessionsDesc.length} Total {recentSessionsDesc.length === 1 ? 'Session' : 'Sessions'}
+          </span>
+        </div>
+
+        {recentSessionsDesc.length === 0 ? (
+          <div className="p-8 text-center border border-dashed border-white/10 rounded-2xl bg-white/[0.01]">
+            <Dumbbell className="mx-auto text-gray-600 mb-3" size={36} />
+            <h3 className="text-white font-semibold text-sm sm:text-base mb-1">No Workout Sessions Recorded Yet</h3>
+            <p className="text-gray-400 text-xs max-w-md mx-auto">
+              {isCoach 
+                ? 'This client has not recorded any workouts yet. Once they complete a session in the BioMechAI app, it will appear here.' 
+                : 'Start a workout in the BioMechAI mobile app to see your real-time 3D pose scores and rep telemetry log here.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {recentSessionsDesc.map((session) => {
+              const score = Math.round(session.avgFormScore || 0);
+              const durationSec = session.totalDuration || 0;
+              const formattedDuration = durationSec >= 60 
+                ? `${Math.floor(durationSec / 60)}m ${durationSec % 60}s` 
+                : `${durationSec}s`;
+              const exNames = session.exerciseNames || [];
+
+              return (
+                <div 
+                  key={session.id}
+                  className="p-4 sm:p-5 rounded-xl bg-white/[0.02] hover:bg-white/[0.05] border border-white/5 hover:border-white/15 transition-all duration-200 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  {/* Left: Date, Duration, Exercises */}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs sm:text-sm font-bold text-white">
+                        {session.sessionDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
+                      </span>
+                      <span className="text-gray-500">•</span>
+                      <span className="text-xs text-gray-400 font-medium">
+                        {session.sessionDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                      <span className="text-gray-500">•</span>
+                      <span className="text-xs text-gray-400 flex items-center gap-1">
+                        <Clock size={12} className="text-[#00f3ff]" />
+                        {formattedDuration}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {exNames.length > 0 ? (
+                        exNames.map((name: string, i: number) => (
+                          <span key={i} className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/5 text-gray-300 border border-white/10 font-medium">
+                            {name}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/5 text-gray-400 border border-white/10 font-medium">
+                          {session.exerciseCount || 1} Exercise
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right: Reps, Score, Feedback pill, View Button */}
+                  <div className="flex flex-wrap items-center gap-3 sm:gap-4 md:justify-end">
+                    {/* Feedback Available indicator */}
+                    {session.trainerFeedback && (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#00f3ff]/10 text-[#00f3ff] border border-[#00f3ff]/30 shadow-[0_0_10px_rgba(0,243,255,0.1)]">
+                        <MessageSquare size={12} />
+                        <span>Coach Feedback</span>
+                      </span>
+                    )}
+
+                    {/* Reps */}
+                    <div className="text-left sm:text-right">
+                      <span className="text-[11px] text-gray-400 block font-medium">Valid Reps</span>
+                      <span className="text-xs font-bold text-white">
+                        {session.totalValidReps || 0} / {session.totalReps || 0}
+                      </span>
+                    </div>
+
+                    {/* Score */}
+                    <div className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
+                      score >= 80 
+                        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' 
+                        : score >= 60 
+                          ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' 
+                          : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                    }`}>
+                      {score}% Form
+                    </div>
+
+                    {/* View Analysis Action */}
+                    <button
+                      onClick={() => navigate(`/session/${session.id}?uid=${targetUid}`)}
+                      className="px-3.5 py-2 rounded-xl text-xs font-bold bg-white/5 hover:bg-[#00f3ff]/15 text-gray-200 hover:text-[#00f3ff] border border-white/10 hover:border-[#00f3ff]/30 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm shrink-0"
+                    >
+                      <span>View Analysis</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </motion.div>
