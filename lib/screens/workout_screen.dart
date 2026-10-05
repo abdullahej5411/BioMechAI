@@ -921,16 +921,16 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                             statusText = '${lat}ms';
                             break;
                           case StreamStatus.connecting:
-                            dotColor = Colors.amber;
-                            statusText = 'Wait';
+                            dotColor = _manuallySelected ? AppTheme.blue : AppTheme.yellow;
+                            statusText = _manuallySelected ? 'Local' : 'Wait';
                             break;
                           case StreamStatus.reconnecting:
-                            dotColor = AppTheme.red;
-                            statusText = 'Recon';
+                            dotColor = _manuallySelected ? AppTheme.blue : AppTheme.yellow;
+                            statusText = _manuallySelected ? 'Local' : 'Recon';
                             break;
                           case StreamStatus.disconnected:
-                            dotColor = AppTheme.red;
-                            statusText = 'Offline';
+                            dotColor = _manuallySelected ? AppTheme.blue : AppTheme.muted;
+                            statusText = _manuallySelected ? 'Local' : 'Offline';
                             break;
                         }
                         return Container(
@@ -972,19 +972,23 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                   return ValueListenableBuilder<StreamStatus>(
                     valueListenable: _wsService.statusNotifier,
                     builder: (context, status, child) {
+                      // In manual mode or while performing active exercise, suppress offline warning banner
+                      if (_manuallySelected || !_isDetectingNewExercise) {
+                        return const SizedBox.shrink();
+                      }
                       if (status == StreamStatus.reconnecting || status == StreamStatus.disconnected) {
                         return Container(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                           decoration: BoxDecoration(
-                            color: AppTheme.red.withOpacity(0.9),
+                            color: AppTheme.yellow.withOpacity(0.9),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: const Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.wifi_off, color: Colors.white, size: 18),
+                              Icon(Icons.info_outline, color: Colors.white, size: 18),
                               SizedBox(width: 8),
-                              Text('Reconnecting to Backend Server...', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                              Text('Cloud Offline — Using Local AI Detection', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
                             ],
                           ),
                         );
@@ -1096,19 +1100,25 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
 
                           final bool isDisconnected = status == StreamStatus.reconnecting ||
                               status == StreamStatus.disconnected;
-                          final bool isWarning = isDisconnected || 
+                          
+                          // When user is in manual mode or has confirmed/active exercise, backend disconnection is NOT an exercise warning
+                          final bool shouldShowReconnectWarning = isDisconnected && _isDetectingNewExercise && !_manuallySelected;
+                          final bool isWarning = shouldShowReconnectWarning || 
                               (_isOutOfFramePaused) || 
                               (isPlank ? !_isPlankGoodPosition : (telemetry?.hasWarning ?? false));
                           
-                          String feedbackMsg = isDisconnected
-                              ? "Reconnecting to Backend Server..."
-                              : (_isOutOfFramePaused || _isDetectingNewExercise
-                                  ? _feedback
-                                  : (isPlank
-                                      ? (_isPlankGoodPosition
-                                          ? "Good plank alignment — timer running (${_formatPlankTime(_plankHoldSeconds)})"
-                                          : (telemetry?.alertMessage ?? "Form Break: Check hips & spine alignment"))
-                                      : (telemetry?.alertMessage ?? _feedback)));
+                          String feedbackMsg;
+                          if (shouldShowReconnectWarning) {
+                            feedbackMsg = "Auto-Detect: Move naturally (or select exercise above)";
+                          } else if (_isOutOfFramePaused || _isDetectingNewExercise) {
+                            feedbackMsg = _feedback;
+                          } else if (isPlank) {
+                            feedbackMsg = _isPlankGoodPosition
+                                ? "Good plank alignment — timer running (${_formatPlankTime(_plankHoldSeconds)})"
+                                : (telemetry?.alertMessage ?? "Form Break: Check hips & spine alignment");
+                          } else {
+                            feedbackMsg = telemetry?.alertMessage ?? _feedback;
+                          }
                                   
                           final Color feedbackBg = isWarning ? AppTheme.red.withOpacity(0.2) : AppTheme.green.withOpacity(0.2);
                           final Color feedbackTextColor = isWarning ? AppTheme.red : AppTheme.green;
