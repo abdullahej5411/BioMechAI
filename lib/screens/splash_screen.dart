@@ -32,7 +32,18 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   Future<void> _checkAuth() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     
+    // Maintain brand presentation and smooth logo animation (2.0s)
     await Future.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    
+    // Wait for background session verification if still in progress (watchdog: max 3.0s)
+    int checks = 0;
+    while (auth.isLoading && checks < 30) {
+      await Future.delayed(const Duration(milliseconds: 100));
+      checks++;
+      if (!mounted) return;
+    }
+
     if (!mounted) return;
     
     if (auth.isAuthenticated) {
