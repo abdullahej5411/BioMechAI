@@ -64,6 +64,23 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   // FIX: Manual selection lock — prevents auto-detection from overriding user's explicit choice
   bool _manuallySelected = false;
 
+  // Plank-Specific Dynamic Hold Timer State
+  int _plankHoldSeconds = 0;
+  double _plankHoldAccSeconds = 0.0;
+  DateTime? _lastPlankFrameTime;
+  bool _isPlankGoodPosition = false;
+  int _savedPlankHoldSeconds = 0;
+  int _lastAnnouncedPlankMilestone = 0;
+
+  String _formatPlankTime(int seconds) {
+    final m = seconds ~/ 60;
+    final s = seconds % 60;
+    if (m > 0) {
+      return "${m}m ${s}s";
+    }
+    return "${s}s";
+  }
+
   @override
   void initState() {
     super.initState();
@@ -127,11 +144,12 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
           _handleOutOfFrameTracking();
         }
 
+        final String activeEx = _recognitionService.confirmedExercise ?? (_currentExerciseBlock?.exerciseName ?? 'Detecting');
         _wsService.sendPoseLandmarks(
           poses.first, 
           imageSize, 
-          exercise: _recognitionService.confirmedExercise ?? (_currentExerciseBlock?.exerciseName ?? 'Detecting'),
-          reps: _repCounter.totalReps,
+          exercise: activeEx,
+          reps: activeEx == "Plank" ? _plankHoldSeconds : _repCounter.totalReps,
         );
         _processPoses(poses.first, imageSize, isInFrame);
         _posesNotifier.value = poses;
@@ -154,7 +172,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       // Check for rest break timeout (>= 25 seconds)
       if (_isOutOfFramePaused && _outOfFrameStart != null) {
         if (now.difference(_outOfFrameStart!).inSeconds >= 25) {
-          if (_currentExerciseBlock != null && _savedReps > 0) {
+          if (_currentExerciseBlock != null && (_savedReps > 0 || _savedPlankHoldSeconds > 0)) {
             _updateCurrentExerciseBlock();
             Provider.of<WorkoutProvider>(context, listen: false).addExerciseBlock(_currentExerciseBlock!);
           }
@@ -163,6 +181,11 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
           _savedReps = 0;
           _savedValidReps = 0;
           _savedAvgScore = 100.0;
+          _savedPlankHoldSeconds = 0;
+          _plankHoldSeconds = 0;
+          _plankHoldAccSeconds = 0.0;
+          _lastPlankFrameTime = null;
+          _isPlankGoodPosition = false;
           _isOutOfFramePaused = false;
           _recognitionService.reset();
           if (mounted) {
@@ -183,6 +206,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
         _savedReps = _repCounter.totalReps;
         _savedValidReps = _repCounter.validReps;
         _savedAvgScore = _repCounter.avgScore;
+        _savedPlankHoldSeconds = _plankHoldSeconds;
 
         // FIX: If the athlete MANUALLY selected an exercise, do NOT wipe confirmedExercise.
         // Only call resetDetection (which clears confirmedExercise) for auto-detected exercises.
@@ -263,9 +287,16 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       // FIX: If athlete manually selected an exercise and stepped out of frame,
       // skip the full detection pipeline and snap directly to resume the instant they re-enter.
       if (_manuallySelected && _isOutOfFramePaused && _lastExerciseName != null) {
-        _repCounter.totalReps = _savedReps;
-        _repCounter.validReps = _savedValidReps;
-        _repCounter.avgScore = _savedAvgScore;
+        if (_lastExerciseName == "Plank") {
+          _plankHoldSeconds = _savedPlankHoldSeconds;
+          _plankHoldAccSeconds = _savedPlankHoldSeconds.toDouble();
+          _lastPlankFrameTime = null;
+          _isPlankGoodPosition = false;
+        } else {
+          _repCounter.totalReps = _savedReps;
+          _repCounter.validReps = _savedValidReps;
+          _repCounter.avgScore = _savedAvgScore;
+        }
         _recognitionService.confirmedExercise = _lastExerciseName;
         _recognitionService.lockExercise();
         _isOutOfFramePaused = false;
@@ -273,7 +304,9 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
         if (mounted) {
           setState(() {
             _skeletonMode = SkeletonMode.valid;
-            _feedback = "Resuming ${_lastExerciseName!} (Rep $_savedReps)";
+            _feedback = _lastExerciseName == "Plank"
+                ? "Resuming Plank (Held ${_formatPlankTime(_plankHoldSeconds)})"
+                : "Resuming ${_lastExerciseName!} (Rep $_savedReps)";
           });
         }
         _voiceCoaching.processVoiceCue("Resuming ${_lastExerciseName!}");
@@ -287,22 +320,31 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
 
         if (_isOutOfFramePaused && _lastExerciseName != null && detected == _lastExerciseName) {
           // --- SMART RESUME: SAME EXERCISE CONTINUES ---
-          _repCounter.totalReps = _savedReps;
-          _repCounter.validReps = _savedValidReps;
-          _repCounter.avgScore = _savedAvgScore;
+          if (detected == "Plank") {
+            _plankHoldSeconds = _savedPlankHoldSeconds;
+            _plankHoldAccSeconds = _savedPlankHoldSeconds.toDouble();
+            _lastPlankFrameTime = null;
+            _isPlankGoodPosition = false;
+          } else {
+            _repCounter.totalReps = _savedReps;
+            _repCounter.validReps = _savedValidReps;
+            _repCounter.avgScore = _savedAvgScore;
+          }
           _isOutOfFramePaused = false;
           _isDetectingNewExercise = false;
 
           if (mounted) {
             setState(() {
               _skeletonMode = SkeletonMode.valid;
-              _feedback = "Resuming $detected (Rep $_savedReps)";
+              _feedback = detected == "Plank"
+                  ? "Resuming Plank (Held ${_formatPlankTime(_plankHoldSeconds)})"
+                  : "Resuming $detected (Rep $_savedReps)";
             });
           }
           _voiceCoaching.processVoiceCue("Resuming $detected");
         } else {
           // --- NEW EXERCISE DETECTED: ARCHIVE OLD & START AT 0 ---
-          if (_currentExerciseBlock != null && _savedReps > 0) {
+          if (_currentExerciseBlock != null && (_savedReps > 0 || _savedPlankHoldSeconds > 0)) {
             _updateCurrentExerciseBlock();
             Provider.of<WorkoutProvider>(context, listen: false).addExerciseBlock(_currentExerciseBlock!);
           }
@@ -335,20 +377,62 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
 
         if (primaryAngle != null) {
           _lastPrimaryAngle = primaryAngle;
-          repCompleted = _repCounter.update(primaryAngle, isClean, currentScore, exerciseName);
         }
 
-        if (exerciseName == "Plank" && _currentExerciseBlock != null) {
-           int secondsHeld = DateTime.now().difference(_currentExerciseBlock!.startTimestamp).inSeconds;
-           if (secondsHeld > _repCounter.totalReps) {
-              _repCounter.totalReps = secondsHeld;
-              if (isClean) _repCounter.validReps = secondsHeld;
-              _repCounter.avgScore = ((_repCounter.avgScore * (secondsHeld - 1)) + currentScore) / max(1, secondsHeld);
-              _updateCurrentExerciseBlock();
-           }
+        if (exerciseName == "Plank") {
+          // Module 4 & 5: Isometric Hold Timing Engine (Strict Posture Gating)
+          // Neutral spine alignment standard: shoulder-hip-ankle between 150° and 195°
+          final bool isAngleAligned = primaryAngle != null && primaryAngle >= 150.0 && primaryAngle <= 195.0;
+          final bool isTelemetryClean = telemetry != null ? (!telemetry.hasWarning && telemetry.isTrackingValid) : true;
+          final bool isGoodPosition = isInFrame && isAngleAligned && isTelemetryClean;
+
+          if (isGoodPosition != _isPlankGoodPosition && mounted) {
+            setState(() {
+              _isPlankGoodPosition = isGoodPosition;
+            });
+          } else {
+            _isPlankGoodPosition = isGoodPosition;
+          }
+
+          final now = DateTime.now();
+          if (_lastPlankFrameTime != null) {
+            final double deltaSec = now.difference(_lastPlankFrameTime!).inMilliseconds / 1000.0;
+            // Guard against delta spikes (e.g. initial frame or pause)
+            if (deltaSec > 0 && deltaSec < 0.5) {
+              if (isGoodPosition) {
+                _plankHoldAccSeconds += deltaSec;
+                final newSec = _plankHoldAccSeconds.floor();
+                if (newSec != _plankHoldSeconds) {
+                  if (mounted) {
+                    setState(() {
+                      _plankHoldSeconds = newSec;
+                    });
+                  } else {
+                    _plankHoldSeconds = newSec;
+                  }
+                  _savedPlankHoldSeconds = _plankHoldSeconds;
+                  _updateCurrentExerciseBlock();
+
+                  // Voice milestone encouragement (every 10s up to 30s, then every 15s)
+                  if (_plankHoldSeconds > 0 &&
+                      _plankHoldSeconds != _lastAnnouncedPlankMilestone &&
+                      (_plankHoldSeconds <= 30 ? (_plankHoldSeconds % 10 == 0) : (_plankHoldSeconds % 15 == 0))) {
+                    _lastAnnouncedPlankMilestone = _plankHoldSeconds;
+                    _voiceCoaching.processVoiceCue("$_plankHoldSeconds seconds held");
+                  }
+                }
+              }
+            }
+          }
+          _lastPlankFrameTime = now;
+        } else {
+          // Dynamic repetitive exercises (Squat, Push-Up, Bicep Curl, Lunge, High Knees, Jumping Jack)
+          if (primaryAngle != null) {
+            repCompleted = _repCounter.update(primaryAngle, isClean, currentScore, exerciseName);
+          }
         }
 
-        if (repCompleted) {
+        if (repCompleted && exerciseName != "Plank") {
           // Direct On-Device TTS Rep Announcement (Milestone Priority 2)
           _voiceCoaching.processVoiceCue("Rep ${_repCounter.totalReps}");
 
@@ -394,6 +478,14 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     _savedReps = 0;
     _savedValidReps = 0;
     _savedAvgScore = 100.0;
+
+    // Reset Plank hold state
+    _plankHoldSeconds = 0;
+    _plankHoldAccSeconds = 0.0;
+    _lastPlankFrameTime = null;
+    _isPlankGoodPosition = false;
+    _savedPlankHoldSeconds = 0;
+    _lastAnnouncedPlankMilestone = 0;
     
     _currentExerciseBlock = ExerciseBlock(
       exerciseName: name,
@@ -463,7 +555,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                       trailing: _isDetectingNewExercise ? const Icon(Icons.check_circle, color: AppTheme.blue) : null,
                       onTap: () {
                         Navigator.pop(ctx);
-                        if (_currentExerciseBlock != null && _repCounter.totalReps > 0) {
+                        if (_currentExerciseBlock != null && (_repCounter.totalReps > 0 || _plankHoldSeconds > 0)) {
                           _updateCurrentExerciseBlock();
                           Provider.of<WorkoutProvider>(context, listen: false).addExerciseBlock(_currentExerciseBlock!);
                         }
@@ -493,7 +585,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                           Navigator.pop(ctx);
                           // FIX: Manual selection always wins — even if tapping the same exercise
                           // (user may be re-locking after a confused auto-detect)
-                          if (_currentExerciseBlock != null && _repCounter.totalReps > 0 &&
+                          if (_currentExerciseBlock != null && (_repCounter.totalReps > 0 || _plankHoldSeconds > 0) &&
                               _recognitionService.confirmedExercise != ex) {
                             _updateCurrentExerciseBlock();
                             Provider.of<WorkoutProvider>(context, listen: false).addExerciseBlock(_currentExerciseBlock!);
@@ -532,15 +624,22 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
 
   void _updateCurrentExerciseBlock() {
     if (_currentExerciseBlock != null) {
-      _currentExerciseBlock!.totalReps = _repCounter.totalReps;
-      _currentExerciseBlock!.validReps = _repCounter.validReps;
-      _currentExerciseBlock!.avgFormScore = _repCounter.avgScore;
+      if (_currentExerciseBlock!.exerciseName == "Plank") {
+        _currentExerciseBlock!.totalReps = _plankHoldSeconds;
+        _currentExerciseBlock!.validReps = _plankHoldSeconds;
+        _currentExerciseBlock!.avgFormScore = _isPlankGoodPosition ? 100.0 : 70.0;
+      } else {
+        _currentExerciseBlock!.totalReps = _repCounter.totalReps;
+        _currentExerciseBlock!.validReps = _repCounter.validReps;
+        _currentExerciseBlock!.avgFormScore = _repCounter.avgScore;
+      }
       _currentExerciseBlock!.endTimestamp = DateTime.now();
     }
   }
 
   void _endCurrentExercise() {
-    if (_currentExerciseBlock != null && (_currentExerciseBlock!.totalReps > 0 || _currentExerciseBlock!.exerciseName == "Plank")) {
+    if (_currentExerciseBlock != null && (_currentExerciseBlock!.totalReps > 0 || _plankHoldSeconds > 0 || _currentExerciseBlock!.exerciseName == "Plank")) {
+      _updateCurrentExerciseBlock();
       Provider.of<WorkoutProvider>(context, listen: false).addExerciseBlock(_currentExerciseBlock!);
     }
     _currentExerciseBlock = null;
@@ -969,6 +1068,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                         valueListenable: _wsService.telemetryNotifier,
                         builder: (context, telemetry, child) {
                           final currentEx = _recognitionService.confirmedExercise ?? (_currentExerciseBlock?.exerciseName ?? '');
+                          final bool isPlank = currentEx.toLowerCase().contains('plank');
                           final bool isSquatFamily = currentEx.toLowerCase().contains('squat') || currentEx.toLowerCase().contains('lunge');
 
                           final displayReps = (isSquatFamily && (telemetry?.repCount ?? 0) > 0)
@@ -988,19 +1088,27 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                               ? "${telemetry!.kneeFlexion!.toStringAsFixed(0)}\u00B0"
                               : "${_lastPrimaryAngle.toStringAsFixed(0)}\u00B0";
 
-                          final angleLabel = isSquatFamily
-                              ? 'Knee Angle'
-                              : (currentEx == 'Push-Up' || currentEx == 'Bicep Curl' ? 'Elbow Angle' : 'Joint Angle');
+                          final angleLabel = isPlank
+                              ? 'Spine Alignment'
+                              : (isSquatFamily
+                                  ? 'Knee Angle'
+                                  : (currentEx == 'Push-Up' || currentEx == 'Bicep Curl' ? 'Elbow Angle' : 'Joint Angle'));
 
                           final bool isDisconnected = status == StreamStatus.reconnecting ||
                               status == StreamStatus.disconnected;
-                          final bool isWarning = isDisconnected || (_isOutOfFramePaused) || (telemetry?.hasWarning ?? false);
+                          final bool isWarning = isDisconnected || 
+                              (_isOutOfFramePaused) || 
+                              (isPlank ? !_isPlankGoodPosition : (telemetry?.hasWarning ?? false));
                           
                           String feedbackMsg = isDisconnected
                               ? "Reconnecting to Backend Server..."
                               : (_isOutOfFramePaused || _isDetectingNewExercise
                                   ? _feedback
-                                  : (telemetry?.alertMessage ?? _feedback));
+                                  : (isPlank
+                                      ? (_isPlankGoodPosition
+                                          ? "Good plank alignment — timer running (${_formatPlankTime(_plankHoldSeconds)})"
+                                          : (telemetry?.alertMessage ?? "Form Break: Check hips & spine alignment"))
+                                      : (telemetry?.alertMessage ?? _feedback)));
                                   
                           final Color feedbackBg = isWarning ? AppTheme.red.withOpacity(0.2) : AppTheme.green.withOpacity(0.2);
                           final Color feedbackTextColor = isWarning ? AppTheme.red : AppTheme.green;
@@ -1010,11 +1118,61 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                             children: [
                               Row(
                                 children: [
-                                  Expanded(child: StatChip(label: 'Reps (Live)', value: '$displayReps', icon: Icons.check_circle, color: AppTheme.green)),
-                                  const SizedBox(width: 8),
-                                  Expanded(child: StatChip(label: 'Stage', value: displayStage, icon: Icons.timeline, color: AppTheme.blue)),
-                                  const SizedBox(width: 8),
-                                  Expanded(child: StatChip(label: angleLabel, value: angleText, icon: Icons.straighten, color: AppTheme.purple)),
+                                  if (isPlank) ...[
+                                    Expanded(
+                                      child: StatChip(
+                                        label: 'Hold Time',
+                                        value: _formatPlankTime(_plankHoldSeconds),
+                                        icon: Icons.timer,
+                                        color: _isPlankGoodPosition ? AppTheme.blue : AppTheme.yellow,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: StatChip(
+                                        label: 'Status',
+                                        value: _isPlankGoodPosition ? 'HOLDING' : 'PAUSED',
+                                        icon: _isPlankGoodPosition ? Icons.timer_outlined : Icons.pause_circle_outline,
+                                        color: _isPlankGoodPosition ? AppTheme.green : AppTheme.yellow,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: StatChip(
+                                        label: angleLabel,
+                                        value: angleText,
+                                        icon: Icons.straighten,
+                                        color: AppTheme.purple,
+                                      ),
+                                    ),
+                                  ] else ...[
+                                    Expanded(
+                                      child: StatChip(
+                                        label: 'Reps (Live)',
+                                        value: '$displayReps',
+                                        icon: Icons.check_circle,
+                                        color: AppTheme.green,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: StatChip(
+                                        label: 'Stage',
+                                        value: displayStage,
+                                        icon: Icons.timeline,
+                                        color: AppTheme.blue,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: StatChip(
+                                        label: angleLabel,
+                                        value: angleText,
+                                        icon: Icons.straighten,
+                                        color: AppTheme.purple,
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                               const SizedBox(height: 16),
