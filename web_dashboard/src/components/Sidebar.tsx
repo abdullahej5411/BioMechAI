@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 import { auth } from '../firebase';
 import { signOut } from 'firebase/auth';
-import { LayoutDashboard, Users, Settings, LogOut, X, Shield, Activity } from 'lucide-react';
+import { LayoutDashboard, Users, Settings, LogOut, X, Shield, Activity, Bell } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function Sidebar({ onClose }: { onClose?: () => void }) {
@@ -53,6 +53,11 @@ export default function Sidebar({ onClose }: { onClose?: () => void }) {
         <NavLink to="/" end className={({isActive}) => `nav-link ${isActive ? 'active' : ''}`}>
           <LayoutDashboard size={20} />
           <span>Dashboard</span>
+        </NavLink>
+        
+        <NavLink to="/notifications" className={({isActive}) => `nav-link ${isActive ? 'active' : ''}`}>
+          <Bell size={20} />
+          <span>Notifications</span>
         </NavLink>
         
         {/* Only Coaches have the Clients Management portal */}

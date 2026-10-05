@@ -472,53 +472,7 @@ export default function ProfilePage() {
                               {isSelected && <Check size={16} className="text-[#00f3ff]" />}
                             </button>
                           );
-                        })}
-                
-        {/* Modal: Confirm Disconnect from Coach */}
-        <AnimatePresence>
-          {isDisconnectModalOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="glass-panel w-full max-w-md p-6 sm:p-8 rounded-3xl border border-rose-500/20 shadow-2xl relative"
-              >
-                <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 flex items-center justify-center mb-4">
-                  <AlertTriangle size={24} />
-                </div>
-
-                <h3 className="text-lg font-bold text-white mb-2">Disconnect from Coach?</h3>
-                <p className="text-xs sm:text-sm text-gray-300 mb-6 leading-relaxed">
-                  Are you sure you want to disconnect from <span className="text-white font-semibold">{userProfile?.trainerName || 'your coach'}</span>?
-                  <br /><br />
-                  You will transition to independent training mode, and your workout telemetry will no longer be shared with your coach. You can link with a coach again at any time.
-                </p>
-
-                <div className="flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsDisconnectModalOpen(false)}
-                    disabled={disconnectLoading}
-                    className="py-2.5 px-4 rounded-xl border border-white/10 hover:bg-white/5 text-gray-300 text-xs font-semibold transition-all cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmDisconnect}
-                    disabled={disconnectLoading}
-                    className="py-2.5 px-5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    {disconnectLoading ? 'Disconnecting...' : 'Confirm Disconnect'}
-                  </button>
-                </div>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
-
-      </motion.div>
+                        })}                      </motion.div>
                     )}
                   </AnimatePresence>
                 </div>
@@ -685,6 +639,49 @@ export default function ProfilePage() {
           </div>
         </form>
 
+              {/* Modal: Confirm Disconnect from Coach */}
+        <AnimatePresence>
+          {isDisconnectModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="glass-panel w-full max-w-md p-6 sm:p-8 rounded-3xl border border-rose-500/20 shadow-2xl relative"
+              >
+                <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 flex items-center justify-center mb-4">
+                  <AlertTriangle size={24} />
+                </div>
+
+                <h3 className="text-lg font-bold text-white mb-2">Disconnect from Coach?</h3>
+                <p className="text-xs sm:text-sm text-gray-300 mb-6 leading-relaxed">
+                  Are you sure you want to disconnect from <span className="text-white font-semibold">{userProfile?.trainerName || 'your coach'}</span>?
+                  <br /><br />
+                  You will transition to independent training mode, and your workout telemetry will no longer be shared with your coach. You can link with a coach again at any time.
+                </p>
+
+                <div className="flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsDisconnectModalOpen(false)}
+                    disabled={disconnectLoading}
+                    className="py-2.5 px-4 rounded-xl border border-white/10 hover:bg-white/5 text-gray-300 text-xs font-semibold transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmDisconnect}
+                    disabled={disconnectLoading}
+                    className="py-2.5 px-5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    {disconnectLoading ? 'Disconnecting...' : 'Confirm Disconnect'}
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
       </motion.div>
     </div>
   );

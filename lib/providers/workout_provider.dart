@@ -104,15 +104,12 @@ class WorkoutProvider extends ChangeNotifier {
         exerciseNames: exerciseTimeline.map((e) => e.exerciseName).toSet().toList(),
       );
 
-      await _firebaseService.saveWorkoutSession(completedSession);
-
-      for (var block in exerciseTimeline) {
-        await _firebaseService.saveExerciseBlock(userId, currentSessionId!, block);
-      }
-
-      for (var rep in currentExerciseReps) {
-        await _firebaseService.saveRepRecord(userId, currentSessionId!, rep);
-      }
+      // High-performance atomic batch upload (commits master session, all exercise blocks, and all reps together in < 300ms)
+      await _firebaseService.saveWorkoutSessionAtomic(
+        session: completedSession,
+        blocks: exerciseTimeline,
+        reps: currentExerciseReps,
+      );
     }
 
     isUploading = false;

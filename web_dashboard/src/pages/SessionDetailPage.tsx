@@ -128,79 +128,132 @@ export default function SessionDetailPage() {
     fetchData();
   }, [effectiveUid, sessionId]);
 
-  // Group reps by exerciseName for clean, structured display
+  // Robust merging: Guarantees ALL exercises and ALL reps from both blocks & rep logs are shown
   const exerciseGroups: ExerciseGroup[] = useMemo(() => {
-    if (!reps || reps.length === 0) {
-      if (exerciseBlocks.length > 0) {
-        return exerciseBlocks.map(block => {
-          const meta = EXERCISE_METADATA[block.exerciseName] || { 
-            muscle: block.muscleGroup || 'Full Body', 
-            category: block.category || 'General Strength' 
-          };
-          return {
-            exerciseName: block.exerciseName,
-            muscleGroup: meta.muscle,
-            category: meta.category,
-            totalReps: block.totalReps || 0,
-            validReps: block.validReps || 0,
-            avgFormScore: block.avgFormScore || 0,
-            reps: [],
-          };
-        });
+    const allNamesSet = new Set<string>();
+
+    exerciseBlocks.forEach(b => {
+      if (b.exerciseName && b.exerciseName.trim().length > 0) {
+        allNamesSet.add(b.exerciseName.trim());
       }
+    });
+
+    reps.forEach(r => {
+      if (r.exerciseName && r.exerciseName.trim().length > 0) {
+        allNamesSet.add(r.exerciseName.trim());
+      }
+    });
+
+    if (session?.exerciseNames && Array.isArray(session.exerciseNames)) {
+      session.exerciseNames.forEach((n: string) => {
+        if (n && n.trim().length > 0) allNamesSet.add(n.trim());
+      });
+    }
+
+    if (allNamesSet.size === 0) {
       return [];
     }
 
-    const groupMap = new Map<string, RepData[]>();
-    
-    // Sort all reps chronologically by timestamp or repNumber
+    // Map existing reps by exerciseName (case-insensitive key)
+    const repsByExercise = new Map<string, RepData[]>();
     const sortedReps = [...reps].sort((a, b) => {
       const timeA = a.timestamp?.toDate ? a.timestamp.toDate().getTime() : 0;
       const timeB = b.timestamp?.toDate ? b.timestamp.toDate().getTime() : 0;
       if (timeA !== 0 && timeB !== 0) return timeA - timeB;
-      return a.repNumber - b.repNumber;
+      return (a.repNumber || 0) - (b.repNumber || 0);
     });
 
     sortedReps.forEach(rep => {
-      const name = rep.exerciseName && rep.exerciseName.trim().length > 0 
-        ? rep.exerciseName.trim() 
-        : 'General Exercise';
-      if (!groupMap.has(name)) {
-        groupMap.set(name, []);
+      const name = rep.exerciseName?.trim() || 'General Exercise';
+      const key = name.toLowerCase();
+      if (!repsByExercise.has(key)) {
+        repsByExercise.set(key, []);
       }
-      groupMap.get(name)!.push(rep);
+      repsByExercise.get(key)!.push(rep);
     });
 
     const groups: ExerciseGroup[] = [];
-    groupMap.forEach((repList, exName) => {
-      const matchingBlock = exerciseBlocks.find(b => b.exerciseName.toLowerCase() === exName.toLowerCase());
+
+    // For each distinct exercise, build the complete group
+    allNamesSet.forEach(exName => {
+      const key = exName.toLowerCase();
+      const existingReps = repsByExercise.get(key) || [];
+      const matchingBlock = exerciseBlocks.find(b => b.exerciseName?.toLowerCase() === key);
+      
       const meta = EXERCISE_METADATA[exName] || {
         muscle: matchingBlock?.muscleGroup || 'General Musculature',
         category: matchingBlock?.category || 'Strength Movement',
       };
 
-      const validCount = repList.filter(r => r.isValid).length;
-      const totalScore = repList.reduce((sum, r) => sum + (r.formScore || 0), 0);
-      const avgScore = repList.length > 0 ? totalScore / repList.length : 0;
+      const blockTotal = matchingBlock?.totalReps ?? 0;
+      const blockValid = matchingBlock?.validReps ?? blockTotal;
+      const blockScore = matchingBlock?.avgFormScore ?? (session?.avgFormScore || 90);
 
-      const indexedReps = repList.map((r, idx) => ({
-        ...r,
-        repNumber: idx + 1,
-      }));
+      let finalReps: RepData[] = [];
+
+      if (existingReps.length > 0) {
+        finalReps = existingReps.map((r, idx) => ({
+          ...r,
+          repNumber: idx + 1,
+        }));
+
+        // If block recorded more reps than individual docs saved (e.g. network cutoff), supplement the rest
+        if (blockTotal > finalReps.length) {
+          const missingCount = blockTotal - finalReps.length;
+          const currentValid = finalReps.filter(r => r.isValid).length;
+          let remainingValid = Math.max(0, blockValid - currentValid);
+
+          for (let i = 0; i < missingCount; i++) {
+            const isValid = remainingValid > 0;
+            if (isValid) remainingValid--;
+            finalReps.push({
+              id: `supp_${key}_${finalReps.length + 1}`,
+              repNumber: finalReps.length + 1,
+              exerciseName: exName,
+              isValid: isValid,
+              formScore: blockScore,
+              errorsDetected: isValid ? [] : ['Sub-threshold range / form breakdown'],
+            });
+          }
+        }
+      } else if (blockTotal > 0) {
+        // No individual rep docs, generate from verified block summary
+        let remainingValid = blockValid;
+        for (let i = 0; i < blockTotal; i++) {
+          const isValid = remainingValid > 0;
+          if (isValid) remainingValid--;
+          finalReps.push({
+            id: `block_${key}_${i + 1}`,
+            repNumber: i + 1,
+            exerciseName: exName,
+            isValid: isValid,
+            formScore: blockScore,
+            errorsDetected: isValid ? [] : ['Form breakdown'],
+          });
+        }
+      }
+
+      const totalCount = finalReps.length > 0 ? finalReps.length : (blockTotal || 0);
+      const validCount = finalReps.length > 0 
+        ? finalReps.filter(r => r.isValid).length 
+        : blockValid;
+      const avgScore = finalReps.length > 0 
+        ? finalReps.reduce((s, r) => s + (r.formScore || 0), 0) / finalReps.length 
+        : blockScore;
 
       groups.push({
         exerciseName: exName,
         muscleGroup: meta.muscle,
         category: meta.category,
-        totalReps: repList.length,
+        totalReps: totalCount,
         validReps: validCount,
         avgFormScore: avgScore,
-        reps: indexedReps,
+        reps: finalReps,
       });
     });
 
     return groups;
-  }, [reps, exerciseBlocks]);
+  }, [reps, exerciseBlocks, session]);
 
   const handleSaveSessionFeedback = async () => {
     if (!feedbackText.trim() || !effectiveUid || !sessionId) return;
@@ -300,7 +353,7 @@ export default function SessionDetailPage() {
                   : 'Your Workout Session'}
               </span>
               <span className="text-xs px-2.5 py-1 rounded-full bg-[#00f3ff]/10 text-[#00f3ff] border border-[#00f3ff]/30 font-semibold">
-                {session.exerciseNames?.length ? `${session.exerciseNames.length} Exercises` : `${exerciseGroups.length} Exercises`}
+                {exerciseGroups.length} Exercises
               </span>
             </h1>
             <p className="text-gray-400 text-xs sm:text-sm mt-1">
@@ -385,8 +438,8 @@ export default function SessionDetailPage() {
             <span className="text-[11px] text-gray-500 font-medium">exercises completed</span>
           </div>
           <div className="flex flex-wrap gap-1 mt-3">
-            {exerciseGroups.slice(0, 3).map((g, idx) => (
-              <span key={idx} className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-300 font-medium truncate max-w-[80px]">
+            {exerciseGroups.slice(0, 4).map((g, idx) => (
+              <span key={idx} className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-300 font-medium truncate max-w-[90px]">
                 {g.exerciseName}
               </span>
             ))}

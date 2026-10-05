@@ -186,6 +186,47 @@ class FirebaseService {
     });
   }
 
+  Future<void> saveWorkoutSessionAtomic({
+    required SessionModel session,
+    required List<ExerciseBlock> blocks,
+    required List<RepRecord> reps,
+  }) async {
+    try {
+      final batch = _firestore.batch();
+      final sessionRef = _firestore
+          .collection('users')
+          .doc(session.userId)
+          .collection('workout_sessions')
+          .doc(session.sessionId);
+
+      // 1. Master session document
+      batch.set(sessionRef, session.toMap());
+
+      // 2. Exercise blocks
+      final exercisesCol = sessionRef.collection('exercises');
+      for (var block in blocks) {
+        final blockRef = (block.id != null && block.id!.isNotEmpty)
+            ? exercisesCol.doc(block.id)
+            : exercisesCol.doc();
+        batch.set(blockRef, block.toMap());
+      }
+
+      // 3. Rep records
+      final repsCol = sessionRef.collection('reps');
+      for (var rep in reps) {
+        final repRef = (rep.id != null && rep.id!.isNotEmpty)
+            ? repsCol.doc(rep.id)
+            : repsCol.doc();
+        batch.set(repRef, rep.toMap());
+      }
+
+      // Atomic commit of all documents in a single round-trip
+      await batch.commit();
+    } catch (e) {
+      rethrow;
+    }
+  }
+
   Future<String> saveWorkoutSession(SessionModel session) async {
     try {
       DocumentReference docRef = _firestore

@@ -12,6 +12,7 @@ import ClientListPage from './pages/ClientListPage';
 import ClientDetailPage from './pages/ClientDetailPage';
 import SessionDetailPage from './pages/SessionDetailPage';
 import ProfilePage from './pages/ProfilePage';
+import NotificationsPage from './pages/NotificationsPage';
 
 // Layout wrapper for authenticated pages
 function Layout({ children }: { children: React.ReactNode }) {
@@ -99,6 +100,12 @@ function AppRoutes() {
       <Route path="/" element={
         <ProtectedRoute>
           <DashboardHome />
+        </ProtectedRoute>
+      } />
+
+      <Route path="/notifications" element={
+        <ProtectedRoute>
+          <NotificationsPage />
         </ProtectedRoute>
       } />
       
