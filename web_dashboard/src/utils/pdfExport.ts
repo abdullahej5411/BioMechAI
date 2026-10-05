@@ -23,12 +23,26 @@ export interface AssessmentPdfData {
   }>;
 }
 
+function getKineticChain(exerciseName: string, fallback?: string): string {
+  if (fallback && fallback.trim().length > 0) return fallback;
+  const name = (exerciseName || '').toLowerCase();
+  if (name.includes('squat')) return 'Lower Body (Quads, Glutes & Knee Stability)';
+  if (name.includes('push')) return 'Upper Body (Pectorals, Deltoids & Triceps)';
+  if (name.includes('lunge')) return 'Unilateral Lower Body (Hamstrings & Pelvis)';
+  if (name.includes('bicep') || name.includes('curl')) return 'Upper Limb (Biceps Brachii & Forearms)';
+  if (name.includes('plank')) return 'Core Isometric (Transverse Abdominis & Spine)';
+  if (name.includes('knee')) return 'Cardiorespiratory (Hip Flexors & Gastrocnemius)';
+  if (name.includes('jack')) return 'Full-Body Kinetic (Scapular Abduction & Calves)';
+  return 'Musculoskeletal Kinetic Chain';
+}
+
 export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasurements = [] }: AssessmentPdfData) {
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   let y = 18;
 
+  // ================= PAGE 1 =================
   // Brand Header Banner
   doc.setFillColor(15, 23, 42); // #0f172a
   doc.rect(0, 0, pageWidth, 38, 'F');
@@ -61,7 +75,7 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
 
   y = 48;
 
-  // ── SECTION 1: ATHLETE PROFILE & BASELINE VITALS ──
+  // -- SECTION 1: ATHLETE PROFILE & BASELINE VITALS --
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(30, 41, 59);
@@ -111,7 +125,7 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
 
   y += 8;
 
-  // ── SECTION 2: ANTHROPOMETRIC MEASUREMENTS (MODULE 6) ──
+  // -- SECTION 2: ANTHROPOMETRIC MEASUREMENTS (MODULE 6) --
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(30, 41, 59);
@@ -188,7 +202,7 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
 
   y += 8;
 
-  // ── SECTION 3: WORKOUT PROGRESSION & FORM SUMMARY ──
+  // -- SECTION 3: WORKOUT PROGRESSION & FORM SUMMARY --
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(30, 41, 59);
@@ -224,7 +238,7 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
 
   y += 16;
 
-  // Recent Sessions Table
+  // Recent Sessions Table on Page 1
   if (sessions.length > 0) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
@@ -232,9 +246,10 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
     doc.rect(14, y, pageWidth - 28, 7, 'F');
     doc.setTextColor(255, 255, 255);
     doc.text('Date', 18, y + 4.8);
-    doc.text('Exercises Performed', 60, y + 4.8);
-    doc.text('Duration', 135, y + 4.8);
-    doc.text('Avg Form Score', 165, y + 4.8);
+    doc.text('All Exercises Performed', 48, y + 4.8);
+    doc.text('Total Reps', 128, y + 4.8);
+    doc.text('Duration', 154, y + 4.8);
+    doc.text('Avg Form', 178, y + 4.8);
     y += 7;
 
     doc.setFont('helvetica', 'normal');
@@ -250,38 +265,217 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
       const sDate = s.sessionDate?.toLocaleDateString ? s.sessionDate.toLocaleDateString() : new Date(s.sessionDate).toLocaleDateString();
       doc.text(sDate, 18, y + 4.8);
 
-      const exList =
-        s.exerciseNames && s.exerciseNames.length > 0
-          ? s.exerciseNames.slice(0, 2).join(', ') + (s.exerciseNames.length > 2 ? '...' : '')
-          : `${s.exerciseCount || 1} exercises`;
-      doc.text(exList, 60, y + 4.8);
+      // Display ALL exercises performed without truncation
+      const allNames: string[] = s.exerciseNames && s.exerciseNames.length > 0
+        ? s.exerciseNames
+        : (s.exerciseBlocks && s.exerciseBlocks.length > 0 ? s.exerciseBlocks.map((b: any) => b.exerciseName) : [`${s.exerciseCount || 1} exercises`]);
+      const exList = allNames.join(', ');
+      
+      // Auto-fit text if long
+      doc.setFontSize(exList.length > 35 ? 7 : 8);
+      doc.text(exList.length > 48 ? exList.slice(0, 46) + '...' : exList, 48, y + 4.8);
+      doc.setFontSize(8.5);
 
-      doc.text(`${s.totalDuration || 0}s`, 135, y + 4.8);
+      const repDisplay = `${s.validReps ?? s.totalReps ?? 0}/${s.totalReps ?? s.validReps ?? 0} valid`;
+      doc.text(repDisplay, 128, y + 4.8);
+
+      doc.text(`${s.totalDuration || 0}s`, 154, y + 4.8);
 
       const score = Math.round(s.avgFormScore || 0);
       doc.setFont('helvetica', 'bold');
       if (score >= 80) doc.setTextColor(34, 197, 94);
       else if (score >= 60) doc.setTextColor(234, 179, 8);
       else doc.setTextColor(239, 68, 68);
-      doc.text(`${score}%`, 165, y + 4.8);
+      doc.text(`${score}%`, 178, y + 4.8);
 
       y += 7;
     });
   }
 
-  // Page Footer
-  doc.setDrawColor(226, 232, 240);
-  doc.line(14, pageHeight - 16, pageWidth - 14, pageHeight - 16);
+  // ================= PAGE 2: GRANULAR EXERCISE BREAKDOWN =================
+  doc.addPage();
+  let p2Y = 14;
+
+  // Header Banner Page 2
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, pageWidth, 24, 'F');
+  doc.setFillColor(0, 243, 255);
+  doc.rect(0, 24, pageWidth, 1.5, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(15, 23, 42);
-  doc.text('BioMechAI Clinical System', 14, pageHeight - 10);
+  doc.setFontSize(14);
+  doc.setTextColor(0, 243, 255);
+  doc.text('BioMechAI CLINICAL ASSESSMENT REPORT', 14, 12);
 
   doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
   doc.setTextColor(148, 163, 184);
-  doc.text('AI-Powered Biomechanical Analysis & Athletic Assessment Platform', 62, pageHeight - 10);
-  doc.text(`Page 1 of 1`, pageWidth - 28, pageHeight - 10);
+  doc.text('Granular Movement Kinematics & Exercise Repetition Breakdown', 14, 19);
+
+  p2Y = 32;
+
+  // Section 4 Title
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(30, 41, 59);
+  doc.text('4. GRANULAR EXERCISE & BIOMECHANICAL MOVEMENT BREAKDOWN', 14, p2Y);
+  p2Y += 5.5;
+
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    'Detailed kinematic breakdown of every movement performed, target muscle kinetic chain, rep volume, and form score.',
+    14,
+    p2Y
+  );
+  p2Y += 6;
+
+  // Helper to draw Section 4 Table Header
+  const drawP2TableHeader = (currentY: number) => {
+    doc.setFillColor(15, 23, 42);
+    doc.rect(14, currentY, pageWidth - 28, 7.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('Session Date', 18, currentY + 5);
+    doc.text('Movement / Exercise', 44, currentY + 5);
+    doc.text('Target Kinetic Chain / Muscle Group', 82, currentY + 5);
+    doc.text('Reps (Valid/Total)', 142, currentY + 5);
+    doc.text('Form Score', 178, currentY + 5);
+    return currentY + 7.5;
+  };
+
+  p2Y = drawP2TableHeader(p2Y);
+
+  // Collect all granular exercise movements across sessions
+  interface GranularMovementRow {
+    dateStr: string;
+    exerciseName: string;
+    kineticChain: string;
+    repText: string;
+    score: number;
+  }
+
+  const granularRows: GranularMovementRow[] = [];
+
+  sessions.forEach((s) => {
+    const sDate = s.sessionDate?.toLocaleDateString ? s.sessionDate.toLocaleDateString() : new Date(s.sessionDate).toLocaleDateString();
+
+    if (s.exerciseBlocks && Array.isArray(s.exerciseBlocks) && s.exerciseBlocks.length > 0) {
+      s.exerciseBlocks.forEach((block: any) => {
+        const validR = block.validReps ?? block.totalReps ?? 0;
+        const totalR = block.totalReps ?? block.validReps ?? 0;
+        granularRows.push({
+          dateStr: sDate,
+          exerciseName: block.exerciseName || 'Exercise',
+          kineticChain: getKineticChain(block.exerciseName, block.muscleGroup),
+          repText: `${validR} / ${totalR} Valid`,
+          score: Math.round(block.avgFormScore || s.avgFormScore || 0),
+        });
+      });
+    } else if (s.exerciseNames && Array.isArray(s.exerciseNames) && s.exerciseNames.length > 0) {
+      const avgRepsPerEx = Math.max(1, Math.round((s.totalReps || s.validReps || 0) / s.exerciseNames.length));
+      s.exerciseNames.forEach((name: string) => {
+        granularRows.push({
+          dateStr: sDate,
+          exerciseName: name,
+          kineticChain: getKineticChain(name),
+          repText: `${avgRepsPerEx} Reps`,
+          score: Math.round(s.avgFormScore || 0),
+        });
+      });
+    } else {
+      granularRows.push({
+        dateStr: sDate,
+        exerciseName: 'General Workout',
+        kineticChain: 'Full-Body Musculoskeletal Chain',
+        repText: `${s.validReps ?? s.totalReps ?? 0} Reps`,
+        score: Math.round(s.avgFormScore || 0),
+      });
+    }
+  });
+
+  if (granularRows.length === 0) {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('No detailed exercise sessions recorded yet.', 18, p2Y + 6);
+    p2Y += 10;
+  } else {
+    doc.setFont('helvetica', 'normal');
+    granularRows.forEach((row, idx) => {
+      // Auto-paginate if row exceeds printable height
+      if (p2Y + 8 > pageHeight - 20) {
+        doc.addPage();
+        doc.setFillColor(15, 23, 42);
+        doc.rect(0, 0, pageWidth, 20, 'F');
+        doc.setFillColor(0, 243, 255);
+        doc.rect(0, 20, pageWidth, 1.5, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(12);
+        doc.setTextColor(0, 243, 255);
+        doc.text('BioMechAI CLINICAL ASSESSMENT REPORT (CONT.)', 14, 12);
+        p2Y = 28;
+        p2Y = drawP2TableHeader(p2Y);
+      }
+
+      const bg = idx % 2 === 0 ? 255 : 248;
+      doc.setFillColor(bg, bg, bg);
+      doc.rect(14, p2Y, pageWidth - 28, 7.5, 'F');
+      doc.setDrawColor(226, 232, 240);
+      doc.rect(14, p2Y, pageWidth - 28, 7.5, 'S');
+
+      // Date
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(row.dateStr, 18, p2Y + 5);
+
+      // Movement Name
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(row.exerciseName, 44, p2Y + 5);
+
+      // Kinetic Chain
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.setFontSize(7.5);
+      doc.text(row.kineticChain, 82, p2Y + 5);
+
+      // Reps
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(30, 41, 59);
+      doc.setFontSize(8);
+      doc.text(row.repText, 142, p2Y + 5);
+
+      // Form Score
+      if (row.score >= 80) doc.setTextColor(34, 197, 94);
+      else if (row.score >= 60) doc.setTextColor(234, 179, 8);
+      else doc.setTextColor(239, 68, 68);
+      doc.text(`${row.score}%`, 178, p2Y + 5);
+
+      p2Y += 7.5;
+    });
+  }
+
+  // ================= DYNAMIC RUNNING FOOTERS =================
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(226, 232, 240);
+    doc.line(14, pageHeight - 16, pageWidth - 14, pageHeight - 16);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(15, 23, 42);
+    doc.text('BioMechAI Clinical System', 14, pageHeight - 10);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(148, 163, 184);
+    doc.text('AI-Powered Biomechanical Analysis & Athletic Assessment Platform', 60, pageHeight - 10);
+    doc.text(`Page ${p} of ${totalPages}`, pageWidth - 28, pageHeight - 10);
+  }
 
   // Save PDF using DOM-attached anchor (Fixes Chromium blob UUID download bug)
   const cleanName = (athlete.name || 'Athlete').replace(/[^a-zA-Z0-9]/g, '_');

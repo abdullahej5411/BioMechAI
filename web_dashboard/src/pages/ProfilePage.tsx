@@ -221,17 +221,65 @@ export default function ProfilePage() {
     if (!currentUser || !userProfile) return;
     setIsExporting(true);
     try {
+      // 1. Fetch workout sessions and enrich with granular exercise blocks
       const sRef = collection(db, 'users', currentUser.uid, 'workout_sessions');
       const snap = await getDocs(sRef);
-      const sessions = snap.docs.map(d => {
+      const sessions = await Promise.all(snap.docs.map(async (d) => {
         const data = d.data();
         const sessionDate = data.sessionDate?.toDate ? data.sessionDate.toDate() : new Date(data.sessionDate);
-        return { id: d.id, ...data, sessionDate };
-      });
+        let exerciseBlocks: any[] = [];
+        try {
+          const exRef = collection(db, 'users', currentUser.uid, 'workout_sessions', d.id, 'exercises');
+          const exSnap = await getDocs(exRef);
+          if (!exSnap.empty) {
+            exerciseBlocks = exSnap.docs.map(ed => ({ id: ed.id, ...ed.data() }));
+          }
+        } catch {
+          // fallback gracefully
+        }
+        return { id: d.id, ...data, sessionDate, exerciseBlocks };
+      }));
+
+      // 2. Fetch latest body scan measurements (anthropometry photogrammetry)
+      let latestScan: any = null;
+      try {
+        const scanRef = collection(db, 'users', currentUser.uid, 'body_scan_measurements');
+        const scanSnap = await getDocs(scanRef);
+        if (!scanSnap.empty) {
+          const scans = scanSnap.docs.map(sd => ({ id: sd.id, ...sd.data() }));
+          scans.sort((a: any, b: any) => {
+            const timeA = a.recordedAt?.toDate ? a.recordedAt.toDate().getTime() : (a.timestamp?.toDate ? a.timestamp.toDate().getTime() : new Date(a.recordedAt || a.timestamp || 0).getTime());
+            const timeB = b.recordedAt?.toDate ? b.recordedAt.toDate().getTime() : (b.timestamp?.toDate ? b.timestamp.toDate().getTime() : new Date(b.recordedAt || b.timestamp || 0).getTime());
+            return timeB - timeA;
+          });
+          latestScan = scans[0];
+        }
+      } catch (scanErr) {
+        console.warn("No scan records found:", scanErr);
+      }
+
+      // 3. Fetch body measurements history
+      let bodyMeasurements: any[] = [];
+      try {
+        const measRef = collection(db, 'users', currentUser.uid, 'body_measurements');
+        const measSnap = await getDocs(measRef);
+        if (!measSnap.empty) {
+          bodyMeasurements = measSnap.docs.map(md => ({ id: md.id, ...md.data() }));
+          bodyMeasurements.sort((a: any, b: any) => {
+            const timeA = a.recordedAt?.toDate ? a.recordedAt.toDate().getTime() : (a.timestamp?.toDate ? a.timestamp.toDate().getTime() : new Date(a.recordedAt || a.timestamp || 0).getTime());
+            const timeB = b.recordedAt?.toDate ? b.recordedAt.toDate().getTime() : (b.timestamp?.toDate ? b.timestamp.toDate().getTime() : new Date(b.recordedAt || b.timestamp || 0).getTime());
+            return timeB - timeA;
+          });
+        }
+      } catch (measErr) {
+        console.warn("No body measurements found:", measErr);
+      }
 
       generateAssessmentPdf({
         athlete: { ...userProfile, heightCm: numericHeight, weightKg: numericWeight, bmi: calculatedBmi, fitnessGoal },
         sessions,
+        latestScan,
+        bodyMeasurements,
       });
     } catch (err) {
       console.error("Failed to generate PDF:", err);

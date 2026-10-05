@@ -117,13 +117,28 @@ export default function ClientDetailPage() {
     }
   };
 
-  const generatePdfReport = () => {
-    if (!client) return;
+  const generatePdfReport = async () => {
+    if (!client || !uid) return;
     setIsExporting(true);
     try {
+      const enrichedSessions = await Promise.all(sessions.map(async (s) => {
+        if (s.exerciseBlocks && s.exerciseBlocks.length > 0) return s;
+        try {
+          const exRef = collection(db, 'users', uid, 'workout_sessions', s.id, 'exercises');
+          const exSnap = await getDocs(exRef);
+          if (!exSnap.empty) {
+            const blocks = exSnap.docs.map(ed => ({ id: ed.id, ...ed.data() }));
+            return { ...s, exerciseBlocks: blocks };
+          }
+        } catch {
+          // fallback
+        }
+        return s;
+      }));
+
       generateAssessmentPdf({
         athlete: client,
-        sessions,
+        sessions: enrichedSessions,
         latestScan,
         bodyMeasurements,
       });
