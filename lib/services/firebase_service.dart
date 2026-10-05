@@ -255,4 +255,26 @@ class FirebaseService {
       return [];
     }
   }
+
+  Future<List<ExerciseBlock>> getSessionExerciseBlocks(String userId, String sessionId) async {
+    try {
+      QuerySnapshot query = await _firestore
+          .collection('users')
+          .doc(userId)
+          .collection('workout_sessions')
+          .doc(sessionId)
+          .collection('exercises')
+          .get();
+
+      List<ExerciseBlock> blocks = query.docs
+          .map((doc) => ExerciseBlock.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+          .toList();
+
+      blocks.sort((a, b) => a.startTimestamp.compareTo(b.startTimestamp));
+      return blocks;
+    } catch (e) {
+      print('Error getting session exercise blocks: $e');
+      return [];
+    }
+  }
 }

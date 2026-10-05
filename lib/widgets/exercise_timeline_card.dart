@@ -14,6 +14,19 @@ class ExerciseTimelineCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool isPlank = block.exerciseName.toLowerCase() == 'plank';
+    final String volumeText = isPlank
+        ? '${block.totalReps}s hold'
+        : (block.validReps == block.totalReps
+            ? '${block.totalReps} reps'
+            : '${block.totalReps} reps (${block.validReps} valid)');
+
+    final String weightOrGroup = block.weightUsed > 0
+        ? '${block.weightUsed} kg'
+        : (block.muscleGroup.isNotEmpty
+            ? block.muscleGroup
+            : (block.category.isNotEmpty ? block.category : 'Bodyweight'));
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
@@ -49,7 +62,7 @@ class ExerciseTimelineCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${block.totalReps} reps • ${block.weightUsed > 0 ? '${block.weightUsed} kg' : 'Bodyweight'}',
+                  '$volumeText • $weightOrGroup',
                   style: const TextStyle(color: AppTheme.muted, fontSize: 13),
                 ),
               ],

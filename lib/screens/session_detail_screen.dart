@@ -1,13 +1,66 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/workout_session_model.dart';
+import '../models/exercise_block.dart';
+import '../services/firebase_service.dart';
 import '../utils/app_theme.dart';
 import '../widgets/form_score_ring.dart';
+import '../widgets/exercise_timeline_card.dart';
 
-class SessionDetailScreen extends StatelessWidget {
+class SessionDetailScreen extends StatefulWidget {
   final SessionModel session;
+  final List<ExerciseBlock>? initialBlocks;
 
-  const SessionDetailScreen({Key? key, required this.session}) : super(key: key);
+  const SessionDetailScreen({
+    Key? key,
+    required this.session,
+    this.initialBlocks,
+  }) : super(key: key);
+
+  @override
+  State<SessionDetailScreen> createState() => _SessionDetailScreenState();
+}
+
+class _SessionDetailScreenState extends State<SessionDetailScreen> {
+  final FirebaseService _firebaseService = FirebaseService();
+  List<ExerciseBlock>? _exerciseBlocks;
+  bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialBlocks != null && widget.initialBlocks!.isNotEmpty) {
+      _exerciseBlocks = widget.initialBlocks;
+    } else {
+      _loadExerciseBlocks();
+    }
+  }
+
+  Future<void> _loadExerciseBlocks() async {
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final blocks = await _firebaseService.getSessionExerciseBlocks(
+        widget.session.userId,
+        widget.session.sessionId,
+      );
+
+      if (mounted) {
+        setState(() {
+          _exerciseBlocks = blocks;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -26,15 +79,15 @@ class SessionDetailScreen extends StatelessWidget {
             Center(
               child: Column(
                 children: [
-                  FormScoreRing(score: session.avgFormScore, size: 150),
+                  FormScoreRing(score: widget.session.avgFormScore, size: 150),
                   const SizedBox(height: 24),
                   Text(
-                    DateFormat('EEEE, MMM d, yyyy').format(session.sessionDate),
+                    DateFormat('EEEE, MMM d, yyyy').format(widget.session.sessionDate),
                     style: const TextStyle(color: AppTheme.text, fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    DateFormat('hh:mm a').format(session.sessionDate),
+                    DateFormat('hh:mm a').format(widget.session.sessionDate),
                     style: const TextStyle(color: AppTheme.muted, fontSize: 16),
                   ),
                 ],
@@ -52,17 +105,43 @@ class SessionDetailScreen extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  _buildStatRow('Duration', '${session.totalDuration} seconds'),
+                  _buildStatRow('Duration', '${widget.session.totalDuration} seconds'),
                   const Divider(color: AppTheme.border, height: 32),
-                  _buildStatRow('Total Valid Reps', '${session.totalValidReps}'),
+                  _buildStatRow('Total Valid Reps', '${widget.session.totalValidReps}'),
                   const Divider(color: AppTheme.border, height: 32),
-                  _buildStatRow('Total Reps', '${session.totalReps}'),
+                  _buildStatRow('Total Reps', '${widget.session.totalReps}'),
                   const Divider(color: AppTheme.border, height: 32),
-                  _buildStatRow('Exercises', session.exerciseNames.isNotEmpty ? session.exerciseNames.join(', ') : '${session.exerciseCount}'),
+                  _buildStatRow(
+                    'Exercises',
+                    widget.session.exerciseNames.isNotEmpty
+                        ? widget.session.exerciseNames.join(', ')
+                        : '${widget.session.exerciseCount}',
+                  ),
                 ],
               ),
             ),
-            if (session.trainerFeedback != null && session.trainerFeedback!.isNotEmpty) ...[
+            if (_isLoading) ...[
+              const SizedBox(height: 32),
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: CircularProgressIndicator(color: AppTheme.blue),
+                ),
+              ),
+            ] else if (_exerciseBlocks != null && _exerciseBlocks!.isNotEmpty) ...[
+              const SizedBox(height: 32),
+              const Text(
+                'Exercise Breakdown',
+                style: TextStyle(
+                  color: AppTheme.text,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ..._exerciseBlocks!.map((block) => ExerciseTimelineCard(block: block)),
+            ],
+            if (widget.session.trainerFeedback != null && widget.session.trainerFeedback!.isNotEmpty) ...[
               const SizedBox(height: 32),
               const Text('Trainer Feedback', style: TextStyle(color: AppTheme.text, fontSize: 20, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
@@ -75,7 +154,7 @@ class SessionDetailScreen extends StatelessWidget {
                   border: Border.all(color: AppTheme.blue.withOpacity(0.3)),
                 ),
                 child: Text(
-                  session.trainerFeedback!,
+                  widget.session.trainerFeedback!,
                   style: const TextStyle(color: AppTheme.text, fontSize: 16, height: 1.5),
                 ),
               ),
@@ -91,7 +170,16 @@ class SessionDetailScreen extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 16)),
-        Flexible(child: Text(value, textAlign: TextAlign.end, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.text, fontSize: 16, fontWeight: FontWeight.bold))),
+        const SizedBox(width: 16),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: AppTheme.text, fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+        ),
       ],
     );
   }

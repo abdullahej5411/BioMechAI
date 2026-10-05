@@ -55,8 +55,8 @@ class WorkoutProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> endSession(String userId, {String? videoPath}) async {
-    if (!isSessionActive) return;
+  Future<SessionModel?> endSession(String userId, {String? videoPath}) async {
+    if (!isSessionActive) return null;
     
     _timer?.cancel();
     isSessionActive = false;
@@ -68,21 +68,27 @@ class WorkoutProvider extends ChangeNotifier {
       videoUrl = await videoService.uploadToFirebase(videoPath, currentSessionId!, userId);
     }
 
+    SessionModel? completedSession;
+
     if (currentSessionId != null && sessionStartTime != null) {
       int totalValidReps = 0;
       int totalReps = 0;
       double totalScore = 0;
+      double sumBlockScores = 0;
 
       for (var block in exerciseTimeline) {
         totalValidReps += block.validReps;
         totalReps += block.totalReps;
-        totalScore += block.avgFormScore * block.totalReps; 
+        totalScore += block.avgFormScore * (block.totalReps > 0 ? block.totalReps : 1); 
+        sumBlockScores += block.avgFormScore;
       }
 
-      double avgFormScore = totalReps > 0 ? totalScore / totalReps : 0;
+      double avgFormScore = totalReps > 0 
+          ? totalScore / totalReps 
+          : (exerciseTimeline.isNotEmpty ? sumBlockScores / exerciseTimeline.length : 0);
       DateTime now = DateTime.now();
 
-      SessionModel session = SessionModel(
+      completedSession = SessionModel(
         sessionId: currentSessionId!,
         userId: userId,
         startTime: sessionStartTime!,
@@ -98,7 +104,7 @@ class WorkoutProvider extends ChangeNotifier {
         exerciseNames: exerciseTimeline.map((e) => e.exerciseName).toSet().toList(),
       );
 
-      await _firebaseService.saveWorkoutSession(session);
+      await _firebaseService.saveWorkoutSession(completedSession);
 
       for (var block in exerciseTimeline) {
         await _firebaseService.saveExerciseBlock(userId, currentSessionId!, block);
@@ -116,6 +122,8 @@ class WorkoutProvider extends ChangeNotifier {
     exerciseTimeline.clear();
     currentExerciseReps.clear();
     notifyListeners();
+
+    return completedSession;
   }
 
   String _getDayOfWeek(DateTime date) {

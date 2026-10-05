@@ -21,6 +21,7 @@ import '../widgets/form_score_ring.dart';
 import '../widgets/stat_chip.dart';
 import '../widgets/weight_input_sheet.dart';
 import '../services/websocket_stream_service.dart';
+import 'session_detail_screen.dart';
 
 class WorkoutScreen extends StatefulWidget {
   const WorkoutScreen({Key? key}) : super(key: key);
@@ -67,6 +68,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   // Plank-Specific Dynamic Hold Timer State
   int _plankHoldSeconds = 0;
   double _plankHoldAccSeconds = 0.0;
+  double _plankAccumulatedScore = 0.0;
+  double _plankAccumulatedTime = 0.0;
   DateTime? _lastPlankFrameTime;
   bool _isPlankGoodPosition = false;
   int _savedPlankHoldSeconds = 0;
@@ -399,6 +402,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
             final double deltaSec = now.difference(_lastPlankFrameTime!).inMilliseconds / 1000.0;
             // Guard against delta spikes (e.g. initial frame or pause)
             if (deltaSec > 0 && deltaSec < 0.5) {
+              final double frameScore = isGoodPosition ? 95.0 : 50.0;
+              _plankAccumulatedScore += frameScore * deltaSec;
+              _plankAccumulatedTime += deltaSec;
+
               if (isGoodPosition) {
                 _plankHoldAccSeconds += deltaSec;
                 final newSec = _plankHoldAccSeconds.floor();
@@ -482,6 +489,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     // Reset Plank hold state
     _plankHoldSeconds = 0;
     _plankHoldAccSeconds = 0.0;
+    _plankAccumulatedScore = 0.0;
+    _plankAccumulatedTime = 0.0;
     _lastPlankFrameTime = null;
     _isPlankGoodPosition = false;
     _savedPlankHoldSeconds = 0;
@@ -627,7 +636,9 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       if (_currentExerciseBlock!.exerciseName == "Plank") {
         _currentExerciseBlock!.totalReps = _plankHoldSeconds;
         _currentExerciseBlock!.validReps = _plankHoldSeconds;
-        _currentExerciseBlock!.avgFormScore = _isPlankGoodPosition ? 100.0 : 70.0;
+        _currentExerciseBlock!.avgFormScore = _plankAccumulatedTime > 0
+            ? (_plankAccumulatedScore / _plankAccumulatedTime).clamp(50.0, 100.0)
+            : (_isPlankGoodPosition ? 95.0 : 70.0);
       } else {
         _currentExerciseBlock!.totalReps = _repCounter.totalReps;
         _currentExerciseBlock!.validReps = _repCounter.validReps;
@@ -656,13 +667,46 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   }
 
   Future<void> _endSession() async {
-    _endCurrentExercise();
     final provider = Provider.of<WorkoutProvider>(context, listen: false);
     final auth = Provider.of<AuthProvider>(context, listen: false);
-    await provider.endSession(auth.currentUser!.uid);
-    
+
+    if (_currentExerciseBlock != null &&
+        (_currentExerciseBlock!.totalReps > 0 ||
+            _plankHoldSeconds > 0 ||
+            _repCounter.totalReps > 0 ||
+            _savedReps > 0 ||
+            _savedPlankHoldSeconds > 0 ||
+            _currentExerciseBlock!.exerciseName == "Plank")) {
+      _updateCurrentExerciseBlock();
+      provider.addExerciseBlock(_currentExerciseBlock!);
+    }
+    _currentExerciseBlock = null;
+    _recognitionService.reset();
+
+    try {
+      if (_cameraController != null && _cameraController!.value.isStreamingImages) {
+        await _cameraController!.stopImageStream();
+      }
+    } catch (_) {}
+
+    final List<ExerciseBlock> completedBlocks = List<ExerciseBlock>.from(provider.exerciseTimeline);
+
+    final completedSession = await provider.endSession(auth.currentUser!.uid);
+
     if (mounted) {
-      Navigator.pop(context);
+      if (completedSession != null) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => SessionDetailScreen(
+              session: completedSession,
+              initialBlocks: completedBlocks,
+            ),
+          ),
+        );
+      } else {
+        Navigator.pop(context);
+      }
     }
   }
 
