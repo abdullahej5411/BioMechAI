@@ -5,7 +5,7 @@
 > **Package**: `biomechai` (`com.example.biomechai`)  
 > **Active Firebase Project**: `biomechai-fitness` (Project Number `479596177740`, Owner: `aejshah@gmail.com`)  
 > **AI Backend Bridge**: FastAPI over Permanent Cloud Tunnel (`https://persevere-kindred-tasty.ngrok-free.dev`)  
-> **Current Production APK**: `BioMechAI_v2.6_EmailVerification.apk` (~222.4 MB)
+> **Current Production APK**: `BioMechAI_v2.7_PlankHoldTimer.apk` (~98.1 MB)
 
 ---
 
@@ -28,7 +28,8 @@ BioMechAI is an on-device AI-powered personal fitness trainer and clinical injur
    - Offline fallback to kinematic heuristics ensures zero downtime.
    - Interactive exercise picker allows manual locking for focused training sessions.
 4. **Module 4: Real-time Repetition Counting & Form Validation**
-   - Closed 4-Stage State Machine (`UPRIGHT` → `DESCENDING` → `BOTTOM` → `ASCENDING` → `COMPLETED`).
+   - Closed 4-Stage State Machine (`UPRIGHT` → `DESCENDING` → `BOTTOM` → `ASCENDING` → `COMPLETED`) for dynamic movements.
+   - **Isometric Hold Timer Engine (v2.7)**: Decoupled Plank from repetition counting. Continuously integrates hold seconds only while posture meets McGill clinical standards (150°–195° body line), auto-pausing on form breaks and resuming upon correction.
    - Rejects boundary clipping, occlusion glitches, and partial movements.
 5. **Module 5: Posture Correctness & Form Feedback**
    - Real-time kinematic checks across all 7 supported exercises:

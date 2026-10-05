@@ -52,7 +52,7 @@
 | Firebase Project | biomechai-fitness (Project Number: 479596177740)         |
 | ML Server URL    | https://persevere-kindred-tasty.ngrok-free.dev (FastAPI) |
 | Active Model     | PoseC3D v5 Limb Heatmaps (best_acc_top1_epoch_10.pth)    |
-| Baseline APK     | BioMechAI_v2.2_PermanentCloudTunnel.apk                  |
+| Baseline APK     | BioMechAI_v2.7_PlankHoldTimer.apk                  |
 | Dart SDK         | >=3.2.0 <4.0.0                                           |
 
 ---
