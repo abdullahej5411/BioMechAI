@@ -1,15 +1,15 @@
-﻿import { initializeApp } from "firebase/app";
+import { initializeApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyAmmCgKHoiAAbPFoCCcdJ16cqiCGycFr2M",
-  appId: "1:479596177740:web:227d4ff82320ae6b7487e9",
-  messagingSenderId: "479596177740",
-  projectId: "biomechai-fitness",
-  authDomain: "biomechai-fitness.firebaseapp.com",
-  storageBucket: "biomechai-fitness.firebasestorage.app",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "",
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || "",
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "",
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "",
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "",
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "",
 };
 
 const app = initializeApp(firebaseConfig);

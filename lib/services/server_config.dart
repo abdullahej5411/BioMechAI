@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import '../utils/app_theme.dart';
 
 class ServerConfig {
-  static const String _defaultHost = 'persevere-kindred-tasty.ngrok-free.dev';
+  static const String _defaultHost = '10.0.2.2'; // Default host (enter IP or tunnel via in-app dialog)
   static const int _defaultPort = 8000;
   static const String _keyHost = 'backend_server_ip';
   static const String _keyPort = 'backend_server_port';

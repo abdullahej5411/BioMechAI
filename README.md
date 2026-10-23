@@ -3,9 +3,33 @@
 > **Semester 8 — Final Evaluation (FYP-II Final Defense)**  
 > **Platform**: Flutter (Android Native, Google ML Kit, Firebase, PyTorch Backend)  
 > **Package**: `biomechai` (`com.example.biomechai`)  
-> **Active Firebase Project**: `biomechai-fitness` (Project Number `479596177740`, Owner: `aejshah@gmail.com`)  
-> **AI Backend Bridge**: FastAPI over Permanent Cloud Tunnel (`https://persevere-kindred-tasty.ngrok-free.dev`)  
+> **Active Firebase Project**: `biomechai-fitness` (Cloud Firestore, Authentication, Cloud Storage)  
+> **AI Backend Bridge**: FastAPI over Cloud / Local Tunnel (Configurable in-app)  
 > **Current Production APK**: `BioMechAI_v2.7_PlankHoldTimer.apk` (~98.1 MB)
+
+---
+
+## 🚀 Quick Start & Environment Setup
+
+Before running the application, set up your local configuration templates:
+
+```bash
+# 1. Setup Firebase Flutter configuration
+cp lib/firebase_options.dart.example lib/firebase_options.dart
+
+# 2. Setup Android Google Services configuration
+cp android/app/google-services.json.example android/app/google-services.json
+
+# 3. Setup Web Dashboard environment
+cp web_dashboard/.env.example web_dashboard/.env
+```
+
+To run the Flutter app:
+```bash
+flutter pub get
+flutter run
+```
+*(You can connect to your AI backend by tapping the server icon on the login screen and entering your local IP or cloud tunnel).*
 
 ---
 
