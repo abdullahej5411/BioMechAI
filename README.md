@@ -86,7 +86,7 @@ BioMechAI is an on-device AI-powered personal fitness trainer and clinical injur
 
 ## 🛠️ Complete Directory of Mobile Services (`lib/services/`)
 
-1. **`server_config.dart`**: Dynamic backend routing engine. Permanent cloud tunnel (`https://persevere-kindred-tasty.ngrok-free.dev`) with local Wi-Fi fallback.
+1. **`server_config.dart`**: Dynamic backend routing engine. Supports cloud tunnels, hosted servers, and local Wi-Fi fallback.
 2. **`firebase_service.dart`**: Cloud persistence, mandatory verification on registration, sign-in gatekeeper, workout session storage, and rep records.
 3. **`exercise_recognition_service.dart`**: HTTP REST client for PoseC3D inference with `POST /classify` and `T = 0.50` thresholding.
 4. **`websocket_stream_service.dart`**: High-speed real-time telemetry streaming 33 landmarks over WSS.
@@ -99,12 +99,12 @@ BioMechAI is an on-device AI-powered personal fitness trainer and clinical injur
 
 ---
 
-## 🌐 Network Architecture & Zero-Config Connectivity
+## 🌐 Network Architecture & Dynamic Connectivity
 
-- **Default Cloud Endpoint**: `https://persevere-kindred-tasty.ngrok-free.dev`
-- **Telemetry WebSocket**: `wss://persevere-kindred-tasty.ngrok-free.dev/ws/stream`
-- **Header**: `'ngrok-skip-browser-warning': 'true'`
-- **Local Fallback**: An in-app settings dialog enables seamless switching between the cloud tunnel and a local Wi-Fi IP address (e.g. `192.168.1.192:8000`).
+- **Default Endpoint**: Configurable via in-app dialog (defaults to `10.0.2.2:8000` for Android emulator or your LAN IP / cloud tunnel).
+- **Telemetry WebSocket**: `ws://<server-ip>:8000/ws/stream` or `wss://<cloud-tunnel>/ws/stream`
+- **Header**: `'ngrok-skip-browser-warning': 'true'` (automatically attached when using tunnel providers)
+- **Local Fallback**: An in-app settings dialog enables seamless switching between any cloud tunnel and local Wi-Fi IP address (e.g. `192.168.1.100:8000`).
 
 ---
 

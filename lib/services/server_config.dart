@@ -144,7 +144,7 @@ class ServerConfig {
                 style: const TextStyle(color: Colors.white),
                 decoration: const InputDecoration(
                   labelText: 'Server Domain / IP',
-                  hintText: 'e.g. persevere-kindred-tasty.ngrok-free.dev',
+                  hintText: 'e.g. 10.0.2.2 or your-tunnel.ngrok-free.app',
                   prefixIcon: Icon(Icons.cloud_outlined, color: AppTheme.blue),
                 ),
               ),

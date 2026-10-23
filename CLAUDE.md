@@ -1,4 +1,4 @@
-﻿# BioMechAI — Complete Project Overview
+# BioMechAI — Complete Project Overview
 
 > **Final Year Project (FYP)**  
 > AI-powered personal fitness trainer: Flutter mobile + React web dashboard + FastAPI PyTorch PoseC3D server + Firebase (biomechai-fitness).
@@ -50,7 +50,7 @@
 | Flutter SDK      | >=3.2.0 <4.0.0                                           |
 | Project Type     | Final Year Project (FYP)                                 |
 | Firebase Project | biomechai-fitness (Project Number: 479596177740)         |
-| ML Server URL    | https://persevere-kindred-tasty.ngrok-free.dev (FastAPI) |
+| ML Server URL    | Configurable via in-app dialog (Local / Tunnel / Cloud)  |
 | Active Model     | PoseC3D v5 Limb Heatmaps (best_acc_top1_epoch_10.pth)    |
 | Baseline APK     | BioMechAI_v2.7_PlankHoldTimer.apk                  |
 | Dart SDK         | >=3.2.0 <4.0.0                                           |
@@ -329,7 +329,7 @@ L/R hip-knee-ankle-heel-footindex
 #### ExerciseRecognitionService — exercise_recognition_service.dart (326 lines)
 Two-path identification: local heuristics first, API fallback.
 
-API: POST https://persevere-kindred-tasty.ngrok-free.dev/classify (45s timeout)
+API: POST <backend-url>/classify (45s timeout)
 
 Key state: confirmedExercise, confidence, isApiOffline, exerciseChangeDetected,
            _firstRepDetected, _lastMovementTime
@@ -687,7 +687,7 @@ Plugins: com.android.application | com.google.gms.google-services | kotlin-andro
 
 ## 7. Python ML Server — server/
 
-Deployed: https://persevere-kindred-tasty.ngrok-free.dev (Render free tier)
+Deployment: Cloud Tunnel / Local / Render (FastAPI / PyTorch)
 
 | File                    | Size    | Description                              |
 |-------------------------|---------|------------------------------------------|
