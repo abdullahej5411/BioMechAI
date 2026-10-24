@@ -1,122 +1,205 @@
-# BioMechAI — Athlete Mobile Application (Flutter)
+# BioMechAI — Clinical Biomechanics and AI-Powered Fitness Platform
 
-> **Semester 8 — Final Evaluation (FYP-II Final Defense)**  
-> **Platform**: Flutter (Android Native, Google ML Kit, Firebase, PyTorch Backend)  
-> **Package**: `biomechai` (`com.example.biomechai`)  
-> **Active Firebase Project**: `biomechai-fitness` (Cloud Firestore, Authentication, Cloud Storage)  
-> **AI Backend Bridge**: FastAPI over Cloud / Local Tunnel (Configurable in-app)  
-> **Current Production APK**: `BioMechAI_v2.7_PlankHoldTimer.apk` (~98.1 MB)
+[![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![React](https://img.shields.io/badge/React-18.x-61DAFB?logo=react&logoColor=black)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![PyTorch](https://img.shields.io/badge/PyTorch-PoseC3D-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![Firebase](https://img.shields.io/badge/Firebase-Auth%20%7C%20Firestore%20%7C%20Storage-FFCA28?logo=firebase&logoColor=black)](https://firebase.google.com)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+> **Final Year Project (FYP-II Final Evaluation)**  
+> **BioMechAI** is a comprehensive, multi-platform personal fitness trainer and clinical injury prevention system. It integrates high-speed on-device computer vision (30 FPS), deep 3D spatiotemporal action recognition (PoseC3D), deterministic kinesiology validation, smart anthropometric body scanning, and real-time bi-directional coach-athlete pairing.
 
 ---
 
-## 🚀 Quick Start & Environment Setup
+## System Architecture
 
-Before running the application, set up your local configuration templates:
+```
+                                  +---------------------------------------+
+                                  |         ATHLETE MOBILE APP            |
+                                  |    (Flutter / Android Native)         |
+                                  |  - Camera Stream @ 30 FPS             |
+                                  |  - Google ML Kit 33 3D Landmarks      |
+                                  |  - 4-Stage Repetition State Machine   |
+                                  |  - Munro FPPA Valgus Biomechanics     |
+                                  |  - Real-time TTS Voice Coach          |
+                                  +-------------------+-------------------+
+                                                      |
+                                                      | 30-Frame Landmark Window
+                                                      v
+                                  +---------------------------------------+
+                                  |           AI INFERENCE ENGINE         |
+                                  |           (FastAPI / PyTorch)         |
+                                  |  - PoseC3D SlowOnly-R50 3D-CNN        |
+                                  |  - Limb Heatmap Action Recognition    |
+                                  |  - Real-time Telemetry Streaming      |
+                                  +-------------------+-------------------+
+                                                      |
+                                                      | Session Telemetry & Sync
+                                                      v
+                                  +---------------------------------------+
+                                  |          CLOUD INFRASTRUCTURE         |
+                                  |           (Firebase Backend)          |
+                                  |  - Firebase Auth (Role Gatekeeper)    |
+                                  |  - Cloud Firestore (Live Data Sync)   |
+                                  |  - Cloud Storage (Scan & Media)       |
+                                  +-------------------+-------------------+
+                                                      |
+                                                      | Real-time Telemetry Stream
+                                                      v
+                                  +---------------------------------------+
+                                  |          COACH CLINICAL PORTAL        |
+                                  |        (React / Vite / TypeScript)    |
+                                  |  - Real-time Athlete Roster           |
+                                  |  - Rep-by-Rep Telemetry Inspection    |
+                                  |  - Biomechanical Form Scoring         |
+                                  |  - Clinical Feedback Dispatch         |
+                                  +---------------------------------------+
+```
+
+---
+
+## Core Engineering Features
+
+* **Edge Computing and High-Speed Vision**: Runs on-device pose estimation at 30 FPS with Google ML Kit, extracting 33 full-body 3D landmark coordinates in real time.
+* **Deep Spatiotemporal Action Recognition**: Employs a PoseC3D (SlowOnly-R50) 3D convolutional neural network using limb heatmap representations for robust exercise identification.
+* **Deterministic Biomechanical Kinematics**: Computes clinical metrics including Munro et al. (2012) FPPA for ACL knee valgus risk and McGill (2010) lumbar stability rules.
+* **Isometric Hold Engine**: Decoupled continuous hold-timer that integrates valid hold duration only while posture remains clinically aligned (150°–195° core line).
+* **Smart Anthropometric Body Scanner**: Monocular height-scaled camera scanning state machine calculating Shoulder Width, Hip Width, Torso Length, and Arm Span in centimeters.
+* **Bi-directional Coach Pairing**: Two-way invitation and authorization workflow allowing remote trainers to review workout sessions, inspect form scores, and dispatch targeted feedback.
+
+---
+
+## The Nine Core Modules
+
+| Module | Core Functionality | Technologies Used |
+| :--- | :--- | :--- |
+| **1. Authentication and Security** | Role-based routing (athlete vs trainer), email verification enforcement, and session reload protection. | Firebase Authentication |
+| **2. Real-Time 3D Pose Detection** | 30 FPS camera frame extraction, 33 3D skeletal landmark tracking, and user distance guidance. | Google ML Kit Pose Detection |
+| **3. Exercise Recognition** | 30-frame sliding window inference via REST (POST /classify) with kinematic fallback heuristics. | PoseC3D, PyTorch, FastAPI |
+| **4. Repetition State Machine** | Closed 4-stage state machine (UPRIGHT to DESCENDING to BOTTOM to ASCENDING to COMPLETED) and McGill hold timer. | Pure Dart State Engine |
+| **5. Biomechanical Form Feedback** | Sagittal depth, knee valgus alignment, chest-to-floor depth, elbow flare, and core sag checks across 7 exercises. | Kinesiological Vector Math |
+| **6. Body Scanner and Transformation** | Monocular anthropometric measurement scanner, BMI gauges, Devine ideal weight, and historical charts. | ML Kit, Flutter CustomPainters |
+| **7. Clinical Injury Prevention** | Real-time alerts for dynamic knee valgus (FPPA < 165°), lumbar compression, and shoulder impingement (> 65°). | Clinical Biomechanics |
+| **8. Real-Time Voice Coach** | Audio coaching engine with priority scheduling, debouncing cooldowns, and watchdog timers. | flutter_tts |
+| **9. Coach Dashboard Sync** | Real-time workout telemetry synchronization, two-way coach pairing, and clinical PDF report generation. | Cloud Firestore, pdf, share_plus |
+
+---
+
+## Clinical Biomechanics and Kinesiology Standards
+
+BioMechAI implements published peer-reviewed kinesiological formulas:
+
+1. **Frontal Plane Projection Angle (FPPA)** (*Munro et al., 2012*):
+   $$\text{FPPA} = \arccos\left(\frac{\mathbf{v}_{\text{hip-knee}} \cdot \mathbf{v}_{\text{ankle-knee}}}{\|\mathbf{v}_{\text{hip-knee}}\| \|\mathbf{v}_{\text{ankle-knee}}\|}\right)$$
+   * Threshold: Values below 165° trigger dynamic knee valgus warnings to prevent ACL strain.
+2. **Lumbar Spine Stability Line** (*McGill, 2010*):
+   * Monitors shoulder-hip-ankle collinearity during plank holds (150° - 195°). Deviations exceeding 10% indicate hip sag or lumbar hyperextension.
+3. **Elbow Flare Impingement Angle**:
+   * Measures humerus-to-trunk angle during push-ups. Angles exceeding 65° trigger rotator cuff impingement warnings.
+
+---
+
+## Technology Stack and Architecture
+
+### Mobile Application (lib/)
+* Framework: Flutter 3.x (Dart 3.x)
+* Computer Vision: Google ML Kit Pose Detection (Android native camera bridge)
+* Audio: flutter_tts Priority Queue
+* Reporting: pdf (pure Dart vector generation) and share_plus
+* Local Storage: shared_preferences
+
+### Web Dashboard (web_dashboard/)
+* Framework: React 18 with TypeScript 5
+* Build System: Vite 8 (Hot Module Replacement)
+* Visualization: Lucide Icons, Canvas API, Recharts
+* Hosting: Firebase Hosting (biomechai-fitness.web.app)
+
+### AI Backend (server/)
+* Framework: FastAPI (Python 3.10+)
+* Model: PoseC3D SlowOnly-R50 (3D-CNN on skeletal heatmaps)
+* Communications: WebSocket (/ws/stream) and HTTP REST (/classify)
+
+### Cloud Infrastructure
+* Database: Cloud Firestore (Permanent security rules with recursive subcollection support)
+* Authentication: Firebase Authentication (Email/Password with verification guard)
+* Storage: Firebase Cloud Storage (Profile photos and scan telemetry)
+
+---
+
+## Quick Start and Environment Setup
+
+### 1. Prerequisites
+* Flutter SDK: >= 3.2.0 < 4.0.0
+* Node.js: >= 20.x
+* Android SDK: API Level 24+ (Android 7.0+)
+
+### 2. Configure Environment Templates
+Before launching, copy the provided environment templates:
 
 ```bash
-# 1. Setup Firebase Flutter configuration
+# Mobile: Firebase configurations
 cp lib/firebase_options.dart.example lib/firebase_options.dart
-
-# 2. Setup Android Google Services configuration
 cp android/app/google-services.json.example android/app/google-services.json
 
-# 3. Setup Web Dashboard environment
+# Web: Dashboard environment variables
 cp web_dashboard/.env.example web_dashboard/.env
 ```
 
-To run the Flutter app:
+### 3. Running the Mobile Application
 ```bash
-flutter pub get
-flutter run
-```
-*(You can connect to your AI backend by tapping the server icon on the login screen and entering your local IP or cloud tunnel).*
-
----
-
-## 🏋️ Overview
-
-BioMechAI is an on-device AI-powered personal fitness trainer and clinical injury prevention system. It combines high-speed 30 FPS on-device computer vision with deep spatiotemporal 3D action recognition, deterministic biomechanical kinesiology, smart anthropometric body scanning, and real-time coach-athlete pairing.
-
----
-
-## 📱 The 9 Official FYP Modules in BioMechAI
-
-1. **Module 1: User Registration, Authentication & Email Gatekeeper**
-   - Firebase Authentication with role-based routing (Athlete `user` vs Coach `trainer`).
-   - **Mandatory Email Verification (v2.6)**: Dispatches native Google verification links on sign-up, enforces sign-out until verified, and blocks unverified logins with interactive resend action.
-   - Auto-login reload protection prevents session bypassing.
-2. **Module 2: Real-time 3D Pose Detection**
-   - Google ML Kit Pose Detection on-device, processing live camera frames at 30 FPS with 33 normalized landmark coordinates.
-3. **Module 3: Exercise Recognition & Classification**
-   - Evaluates a 30-frame sliding window sent via REST (`POST /classify`) to the PoseC3D SlowOnly-R50 v5 Limb Heatmap model (Top-1: 53.38%, Top-5: 91.22%).
-   - Offline fallback to kinematic heuristics ensures zero downtime.
-   - Interactive exercise picker allows manual locking for focused training sessions.
-4. **Module 4: Real-time Repetition Counting & Form Validation**
-   - Closed 4-Stage State Machine (`UPRIGHT` → `DESCENDING` → `BOTTOM` → `ASCENDING` → `COMPLETED`) for dynamic movements.
-   - **Isometric Hold Timer Engine (v2.7)**: Decoupled Plank from repetition counting. Continuously integrates hold seconds only while posture meets McGill clinical standards (150°–195° body line), auto-pausing on form breaks and resuming upon correction.
-   - Rejects boundary clipping, occlusion glitches, and partial movements.
-5. **Module 5: Posture Correctness & Form Feedback**
-   - Real-time kinematic checks across all 7 supported exercises:
-     * Squat & Lunge: Sagittal depth, knee valgus alignment.
-     * Push-up: Chest-to-floor depth, elbow flare angle.
-     * Plank: Core hold elevation and hip sag.
-     * Bicep Curl: Upper arm drift and torso swing.
-     * High Knees: Hip flexion knee height.
-     * Jumping Jacks: Arm abduction and torso stability.
-6. **Module 6: Body Measurement, Transformation Tracking & Smart Scanner**
-   - 3-Tab Architecture:
-     * **Log**: Weight/height entry, live color-coded BMI gauge, Devine ideal weight formula.
-     * **Progress**: Weight history interactive bar charts and delta metrics.
-     * **Smart Camera Scanner (v2.3)**: 5-phase live stream state machine with real-time distance guidance (span fraction $0.65 - 0.85$ ideal zone). Genuine monocular height-scaled anthropometry calculating Shoulder Width, Hip Width, Torso Length, and Arm Span in cm.
-     * **Option C Assessment PDF Export (v2.4)**: On-device clinical PDF generator (`PdfReportService`) with native Android sharing via `share_plus`.
-7. **Module 7: Clinical Injury Prevention (All 7 Exercises)**
-   - Real-time clinical biomechanics:
-     * Dynamic Knee Valgus (Munro et al. 2012 FPPA < 165°) for ACL tear prevention.
-     * Lumbar compression risk (Hip Sag > 10% below spine line).
-     * Rotator cuff & shoulder impingement (Elbow Flare > 65°).
-     * Lumbar hyperextension (McGill 2010 Plank line < 162°).
-8. **Module 8: AI Workout Companion with Voice Coaching**
-   - Native on-device TTS (`flutter_tts`) voice coach with priority preemption, debouncing cooldowns (3.5s warnings, 5.0s recovery praise), and a 3.0s watchdog timer.
-9. **Module 9: Trainer Dashboard Synchronization & Two-Way Pairing**
-   - Syncs all completed workout telemetry, rep-by-rep breakdowns, form scores, and injury alerts directly to Firebase Firestore (`biomechai-fitness`).
-   - **Two-Way Coach-Athlete Pairing (v2.5)**: Coach invites athlete by email on Web; athlete receives real-time invitation cards on Mobile (`home_screen.dart`, `profile_screen.dart`) with interactive **[Accept]** and **[Decline]** buttons.
-   - Athlete Sovereignty: Athletes can disconnect from coaches anytime, returning to independent self-guided training mode.
-
----
-
-## 🛠️ Complete Directory of Mobile Services (`lib/services/`)
-
-1. **`server_config.dart`**: Dynamic backend routing engine. Supports cloud tunnels, hosted servers, and local Wi-Fi fallback.
-2. **`firebase_service.dart`**: Cloud persistence, mandatory verification on registration, sign-in gatekeeper, workout session storage, and rep records.
-3. **`exercise_recognition_service.dart`**: HTTP REST client for PoseC3D inference with `POST /classify` and `T = 0.50` thresholding.
-4. **`websocket_stream_service.dart`**: High-speed real-time telemetry streaming 33 landmarks over WSS.
-5. **`pose_detection_service.dart`**: Google ML Kit 30 FPS camera frame processing and distance guidance.
-6. **`form_validation_service.dart`**: Deterministic biomechanical physics, 4-stage rep state machine, and Munro FPPA valgus rules.
-7. **`voice_coaching_service.dart`**: Priority audio engine using `flutter_tts`.
-8. **`pdf_report_service.dart`**: Pure Dart vector PDF report generation with native sharing via `share_plus`.
-9. **`notification_service.dart`**: Listens for coach feedback in Firestore and triggers Android OS notifications.
-10. **`video_recording_service.dart`**: Workout video capture and local cache management.
-
----
-
-## 🌐 Network Architecture & Dynamic Connectivity
-
-- **Default Endpoint**: Configurable via in-app dialog (defaults to `10.0.2.2:8000` for Android emulator or your LAN IP / cloud tunnel).
-- **Telemetry WebSocket**: `ws://<server-ip>:8000/ws/stream` or `wss://<cloud-tunnel>/ws/stream`
-- **Header**: `'ngrok-skip-browser-warning': 'true'` (automatically attached when using tunnel providers)
-- **Local Fallback**: An in-app settings dialog enables seamless switching between any cloud tunnel and local Wi-Fi IP address (e.g. `192.168.1.100:8000`).
-
----
-
-## 🚀 Building & Running
-
-```bash
-# Get dependencies
+# Fetch dependencies
 flutter pub get
 
-# Static Analysis Certification (Must pass with 0 errors)
+# Static analysis validation (0 errors required)
 dart analyze lib/
 
-# Compile production APK
-flutter build apk --debug
+# Run on connected Android device or emulator
+flutter run
 ```
+*(Note: Use the server settings button on the login screen to configure your local IP address or cloud tunnel).*
+
+### 4. Running the Web Dashboard
+```bash
+cd web_dashboard
+
+# Install packages
+npm install
+
+# Start local development server
+npm run dev
+
+# Build production bundle
+npm run build
+```
+
+---
+
+## Project Directory Structure
+
+```
+biomechai_flutter_latest/
+├── android/                   # Native Android layer (CameraX, Gradle, Manifest)
+├── lib/
+│   ├── models/                # Typed data models (User, WorkoutSession, RepTelemetry)
+│   ├── providers/             # State management controllers
+│   ├── screens/               # 12 application screens (Workout, Scan, Profile, Roster)
+│   ├── services/              # 10 core services (Pose, Recognition, TTS, PDF, Firebase)
+│   ├── utils/                 # Biomechanical math, AppTheme, and constants
+│   └── widgets/               # Reusable UI components and Skeleton overlays
+├── web_dashboard/             # Coach Clinical Web Portal (React + Vite + TypeScript)
+│   ├── src/pages/             # Dashboard, ClientDetails, SessionDetails, Notifications
+│   └── src/context/           # Auth and profile state providers
+├── firestore.rules            # Production Firestore security rules
+├── storage.rules              # Cloud Storage access rules
+└── pubspec.yaml               # Flutter package dependencies
+```
+
+---
+
+## License and Attribution
+
+Developed as a Final Year Project (FYP) for academic evaluation.  
+Licensed under the [MIT License](LICENSE).
