@@ -77,7 +77,7 @@ BioMechAI is an end-to-end, multi-platform personal fitness trainer and clinical
 | :--- | :--- | :--- |
 | 1. Authentication and Security | Role-based routing (athlete vs trainer), email verification enforcement, and session reload protection. | Firebase Authentication |
 | 2. Real-Time 3D Pose Detection | 30 FPS camera frame extraction, 33 3D skeletal landmark tracking, and user distance guidance. | Google ML Kit Pose Detection |
-| 3. Exercise Recognition | 30-frame sliding window inference via REST (POST /classify) with kinematic fallback heuristics. | PoseC3D, PyTorch, FastAPI |
+| 3. Exercise Recognition | 30+ frame sliding window inference sending 4D landmarks (`[x, y, z, likelihood]`) and source frame dimensions (`width`, `height`) to REST (`POST /classify`) with confidence-margin gating (`0.35` min / `0.28` with `>= 0.08` lead) and anti-phase kinematic fallback heuristics. | PoseC3D v11, PyTorch, FastAPI |
 | 4. Repetition State Machine | Closed 4-stage state machine (UPRIGHT to DESCENDING to BOTTOM to ASCENDING to COMPLETED) and McGill hold timer. | Pure Dart State Engine |
 | 5. Biomechanical Form Feedback | Sagittal depth, knee valgus alignment, chest-to-floor depth, elbow flare, and core sag checks across 7 exercises. | Kinesiological Vector Math |
 | 6. Body Scanner and Transformation | Monocular anthropometric measurement scanner, BMI gauges, Devine ideal weight, and historical charts. | ML Kit, Flutter CustomPainters |
@@ -128,10 +128,10 @@ Reference: *McGill (2010)*
 * Icons: Lucide React
 * Hosting: Firebase Hosting (biomechai-fitness.web.app)
 
-### AI Backend (server/)
+### AI Backend ([`biomechai_model`](https://github.com/abdullahej5411/biomechai_model))
 * Framework: FastAPI (Python 3.10+)
-* Model Architecture: PoseC3D SlowOnly-R50 3D-CNN
-* Communication Protocols: WebSocket (/ws/stream) and HTTP REST (/classify)
+* Model Architecture: PoseC3D v11 SlowOnly-R50 3D-CNN with Aspect-Aware Kinematic Posture Gate
+* Communication Protocols: WebSocket (`/ws/stream`) and HTTP REST (`POST /classify` with 4D landmarks + source frame dimensions)
 
 ### Cloud Infrastructure
 * Database: Cloud Firestore (Production security rules covering all hierarchical subcollections)

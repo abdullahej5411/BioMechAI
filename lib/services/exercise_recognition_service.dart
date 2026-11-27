@@ -56,8 +56,11 @@ const double _kMotionCloseRatio = 0.30;
 const double _kHorizontalRatio = 0.70;
 const int _kHorizontalMinFrames = 15;
 
-/// Minimum server confidence to accept the AI model's answer.
-const double _kApiMinConfidence = 0.50;
+/// Minimum server confidence to directly accept the AI model's answer.
+const double _kApiMinConfidence = 0.35;
+
+/// Lower confidence floor accepted when the top class leads the runner-up by >= 0.08.
+const double _kApiMarginMinConfidence = 0.28;
 
 /// Lower-body landmarks (hips/knees/ankles) are often less confident than the
 /// upper body, so ANGLES (not the motion gate) accept them at this level.
@@ -144,7 +147,7 @@ class ExerciseRecognitionService {
 
     for (var poses in buffer) {
       if (poses.isEmpty) {
-        result.add(List.generate(33, (_) => [0.0, 0.0, 0.0]));
+        result.add(List.generate(33, (_) => [0.0, 0.0, 0.0, 0.0]));
         continue;
       }
       var pose = poses.first;
@@ -154,16 +157,16 @@ class ExerciseRecognitionService {
         var lmType = PoseLandmarkType.values.firstWhere((e) => e.index == i, orElse: () => PoseLandmarkType.nose);
         var lm = pose.landmarks[lmType];
         if (lm != null) {
-          frameData.add([lm.x / imageSize.width, lm.y / imageSize.height, lm.z / imageSize.width]);
+          frameData.add([lm.x / imageSize.width, lm.y / imageSize.height, lm.z / imageSize.width, lm.likelihood]);
         } else {
-          frameData.add([0.0, 0.0, 0.0]);
+          frameData.add([0.0, 0.0, 0.0, 0.0]);
         }
       }
       result.add(frameData);
     }
 
     while (result.length < 90) {
-      result.add(List.generate(33, (_) => [0.0, 0.0, 0.0]));
+      result.add(List.generate(33, (_) => [0.0, 0.0, 0.0, 0.0]));
     }
 
     return result;
@@ -452,6 +455,35 @@ class ExerciseRecognitionService {
   //  LOCAL KINEMATIC CLASSIFIER (same rules as before, now gated)
   // ═════════════════════════════════════════════════════════════════════════
 
+  double _pearsonCorr(List<double> a, List<double> b) {
+    final int n = min(a.length, b.length);
+    if (n < 15) return 0.0;
+    double meanA = 0.0, meanB = 0.0;
+    for (int i = 0; i < n; i++) {
+      meanA += a[i];
+      meanB += b[i];
+    }
+    meanA /= n;
+    meanB /= n;
+    double cov = 0.0, varA = 0.0, varB = 0.0;
+    for (int i = 0; i < n; i++) {
+      final da = a[i] - meanA;
+      final db = b[i] - meanB;
+      cov += da * db;
+      varA += da * da;
+      varB += db * db;
+    }
+    if (varA < 1e-8 || varB < 1e-8) return 0.0;
+    return cov / sqrt(varA * varB);
+  }
+
+  double _percentile(List<double> vals, double q) {
+    if (vals.isEmpty) return -1.0;
+    final sorted = List<double>.from(vals)..sort();
+    final idx = ((sorted.length - 1) * q).clamp(0.0, (sorted.length - 1).toDouble()).round();
+    return sorted[idx];
+  }
+
   String _runLocalHeuristics() {
     final frames = _poseService.landmarkBuffer.toList();
     if (frames.isEmpty) return "Unknown";
@@ -473,8 +505,14 @@ class ExerciseRecognitionService {
     final leftArmRaise = _AngleStat();
     final rightArmRaise = _AngleStat();
 
+    final List<double> liftL = [];
+    final List<double> liftR = [];
+    int wristsUpFrames = 0;
+    int nonEmptyFrames = 0;
+
     for (var poses in frames) {
       if (poses.isEmpty) continue;
+      nonEmptyFrames++;
       final pose = poses.first;
 
       leftKnee.add(_safeAngle(pose, PoseLandmarkType.leftHip, PoseLandmarkType.leftKnee, PoseLandmarkType.leftAnkle, minLikelihood: _kMinLegLikelihood));
@@ -485,6 +523,25 @@ class ExerciseRecognitionService {
       rightHip.add(_safeAngle(pose, PoseLandmarkType.rightShoulder, PoseLandmarkType.rightHip, PoseLandmarkType.rightKnee, minLikelihood: _kMinLegLikelihood));
       leftArmRaise.add(_safeAngle(pose, PoseLandmarkType.leftHip, PoseLandmarkType.leftShoulder, PoseLandmarkType.leftWrist));
       rightArmRaise.add(_safeAngle(pose, PoseLandmarkType.rightHip, PoseLandmarkType.rightShoulder, PoseLandmarkType.rightWrist));
+
+      final ls = _reliable(pose, PoseLandmarkType.leftShoulder);
+      final rs = _reliable(pose, PoseLandmarkType.rightShoulder);
+      final lh = _reliable(pose, PoseLandmarkType.leftHip, _kMinLegLikelihood);
+      final rh = _reliable(pose, PoseLandmarkType.rightHip, _kMinLegLikelihood);
+      final lk = _reliable(pose, PoseLandmarkType.leftKnee, _kMinLegLikelihood);
+      final rk = _reliable(pose, PoseLandmarkType.rightKnee, _kMinLegLikelihood);
+      final lw = _reliable(pose, PoseLandmarkType.leftWrist);
+      final rw = _reliable(pose, PoseLandmarkType.rightWrist);
+
+      if ((lw != null && ls != null && lw.y < ls.y) || (rw != null && rs != null && rw.y < rs.y)) {
+        wristsUpFrames++;
+      }
+
+      if (ls != null && rs != null && lh != null && rh != null && lk != null && rk != null) {
+        final double torsoY = (((lh.y + rh.y) / 2.0) - ((ls.y + rs.y) / 2.0)).abs() + 1e-6;
+        liftL.add((lh.y - lk.y) / torsoY);
+        liftR.add((rh.y - rk.y) / torsoY);
+      }
     }
 
     for (final s in [leftKnee, rightKnee, leftElbow, rightElbow, leftHip, rightHip, leftArmRaise, rightArmRaise]) {
@@ -505,7 +562,7 @@ class ExerciseRecognitionService {
     // Intentional motion guard: joint ROM alone is NOT enough any more.
     // A standing person must also pass the sustained-motion gate; only a
     // sustained horizontal body (push-up / plank) may skip it.
-    bool romMoving = (leftKneeRom > 25 || rightKneeRom > 25 || leftElbowRom > 25 || rightElbowRom > 25 || leftArmRaiseRom > 20 || rightArmRaiseRom > 20);
+    bool romMoving = (leftKneeRom > 25 || rightKneeRom > 25 || leftElbowRom > 25 || rightElbowRom > 25 || leftArmRaiseRom > 20 || rightArmRaiseRom > 20 || leftHipRom > 20 || rightHipRom > 20);
     bool isMoving = isHorizontal || (_motionGateOpen && romMoving);
     if (!isMoving) return "Unknown";
 
@@ -515,18 +572,21 @@ class ExerciseRecognitionService {
       return "Plank";
     }
 
-    // 2. Jumping Jack: Arms raised overhead
-    if ((leftArmRaise.high > 65 && leftArmRaiseRom > 20) || (rightArmRaise.high > 65 && rightArmRaiseRom > 20)) {
+    // 2. Jumping Jack: True overhead arm elevation (prevents low squat-balance swings from hijacking)
+    final double wristsUpRatio = nonEmptyFrames > 0 ? wristsUpFrames / nonEmptyFrames : 0.0;
+    if (wristsUpRatio >= 0.08 && ((leftArmRaise.high > 82 && leftArmRaiseRom > 25) || (rightArmRaise.high > 82 && rightArmRaiseRom > 25))) {
       return "Jumping Jack";
     }
 
-    // 3. Bicep Curl: Significant elbow flexion with upright posture
-    if (leftElbowRom > 30 || rightElbowRom > 30) {
-      return "Bicep Curl";
+    // 3. Alternating High Knees: Opposite-phase knee lifts above resting stance before Squat/Bicep Curl
+    final double kneeCorr = _pearsonCorr(liftL, liftR);
+    final double peakMinLift = min(_percentile(liftL, 0.95), _percentile(liftR, 0.95));
+    if (kneeCorr < -0.15 && peakMinLift > -0.25 && leftHip.low < 115 && rightHip.low < 115 && (leftHipRom > 20 || rightHipRom > 20)) {
+      return "High Knees";
     }
 
-    // 4. Squat: Genuine deep knee flexion (ROM > 35 deg and depth < 130 deg)
-    if ((leftKneeRom > 35 || rightKneeRom > 35) && (leftKnee.low < 130 || rightKnee.low < 130)) {
+    // 4. Squat / Lunge: Deep knee & hip flexion checked before Bicep Curl so arm balance doesn't hijack squats
+    if ((leftKneeRom > 38 || rightKneeRom > 38) && (leftKnee.low < 130 || rightKnee.low < 130) && (leftHip.low < 135 || rightHip.low < 135)) {
       final bool bothKneesVisible = leftKnee.valid && rightKnee.valid;
       if (bothKneesVisible && (leftKnee.low - rightKnee.low).abs() >= 30) {
         return "Lunge";
@@ -534,7 +594,12 @@ class ExerciseRecognitionService {
       return "Squat";
     }
 
-    // 5. High Knees: Hip flexion bringing knee high (must be repeated flexion, not a static pose)
+    // 5. Bicep Curl: Significant elbow flexion with upright posture
+    if (leftElbowRom > 30 || rightElbowRom > 30) {
+      return "Bicep Curl";
+    }
+
+    // 6. Fallback High Knees (when one leg is partially occluded)
     if ((leftHip.low < 115 && leftHipRom > 20) || (rightHip.low < 115 && rightHipRom > 20)) {
       return "High Knees";
     }
@@ -544,22 +609,27 @@ class ExerciseRecognitionService {
 
   void _triggerClassification(String heuristicFallback, Size imageSize) async {
     final landmarks = collectLandmarks(imageSize);
-    await sendToAPI(landmarks, heuristicFallback);
+    await sendToAPI(landmarks, heuristicFallback, imageSize);
   }
 
-  Future<void> sendToAPI(List<List<List<double>>> landmarks, String heuristicFallback) async {
+  Future<void> sendToAPI(List<List<List<double>>> landmarks, String heuristicFallback, [Size? imageSize]) async {
     final int epoch = _detectionEpoch;
     try {
+      final Map<String, dynamic> payload = {
+        'landmarks': landmarks,
+        'fps': 30,
+      };
+      if (imageSize != null && imageSize.width >= 64 && imageSize.height >= 64) {
+        payload['width'] = imageSize.width.toInt();
+        payload['height'] = imageSize.height.toInt();
+      }
       final response = await http.post(
         Uri.parse(apiUrl),
         headers: {
           'Content-Type': 'application/json',
           'ngrok-skip-browser-warning': 'true',
         },
-        body: jsonEncode({
-          'landmarks': landmarks,
-          'fps': 30
-        }),
+        body: jsonEncode(payload),
       ).timeout(const Duration(seconds: 5));
 
       // Stale reply: a reset / manual exercise lock happened while waiting.
@@ -570,11 +640,25 @@ class ExerciseRecognitionService {
         double score = (data['confidence'] ?? 0).toDouble();
         String exercise = data['exercise'] ?? '';
 
-        final bool validLabel = exercise != "Unknown" && exercise != "Waiting for Athlete..." && exercise != "out_of_frame";
+        double margin = 0.0;
+        final probs = data['probabilities'];
+        if (probs is Map && probs.length >= 2) {
+          final sortedProbs = probs.values.map((v) => (v as num).toDouble()).toList()
+            ..sort((a, b) => b.compareTo(a));
+          margin = sortedProbs[0] - sortedProbs[1];
+        }
+
+        final bool validLabel = exercise != "Unknown" &&
+            exercise != "Waiting for Athlete..." &&
+            exercise != "Waiting for Movement..." &&
+            exercise != "Get into Position..." &&
+            exercise != "out_of_frame";
+        final bool confidentEnough = score >= _kApiMinConfidence ||
+            (score >= _kApiMarginMinConfidence && margin >= 0.08);
 
         // The AI model has no "standing still" class, so it will always name
         // *some* exercise. Only trust it if the athlete is really moving.
-        if (score >= _kApiMinConfidence && validLabel && _hasIntentionalMotion()) {
+        if (confidentEnough && validLabel && _hasIntentionalMotion()) {
           confirmedExercise = exercise;
           confidence = score;
           isApiOffline = false;
