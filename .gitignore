@@ -57,3 +57,6 @@ android/app/google-services.json
 web_dashboard/.env
 web_dashboard/.env.local
 web_dashboard/.env.*.local
+
+# Local archive of legacy server and model_training artifacts
+_archive/
