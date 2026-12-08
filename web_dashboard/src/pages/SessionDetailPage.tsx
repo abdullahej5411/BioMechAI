@@ -10,12 +10,19 @@ import {
   AlertTriangle, 
   Dumbbell, 
   Clock, 
+  Timer,
   MessageSquare, 
   Sparkles,
   Award,
   Shield
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import {
+  formatHoldDisplay,
+  formatTimerMMSS,
+  isIsometricExercise,
+  summarizeSessionVolume,
+} from '../utils/exerciseFormat';
 
 interface RepData {
   id: string;
@@ -42,6 +49,7 @@ interface ExerciseGroup {
   exerciseName: string;
   muscleGroup: string;
   category: string;
+  isIsometric: boolean;
   totalReps: number;
   validReps: number;
   avgFormScore: number;
@@ -177,17 +185,40 @@ export default function SessionDetailPage() {
     // For each distinct exercise, build the complete group
     allNamesSet.forEach(exName => {
       const key = exName.toLowerCase();
+      const isIsometric = isIsometricExercise(exName);
       const existingReps = repsByExercise.get(key) || [];
-      const matchingBlock = exerciseBlocks.find(b => b.exerciseName?.toLowerCase() === key);
+      const matchingBlocks = exerciseBlocks.filter(b => b.exerciseName?.toLowerCase() === key);
+      const primaryBlock = matchingBlocks[0];
       
       const meta = EXERCISE_METADATA[exName] || {
-        muscle: matchingBlock?.muscleGroup || 'General Musculature',
-        category: matchingBlock?.category || 'Strength Movement',
+        muscle: primaryBlock?.muscleGroup || 'General Musculature',
+        category: primaryBlock?.category || (isIsometric ? 'Isometric Stability' : 'Strength Movement'),
       };
 
-      const blockTotal = matchingBlock?.totalReps ?? 0;
-      const blockValid = matchingBlock?.validReps ?? blockTotal;
-      const blockScore = matchingBlock?.avgFormScore ?? (session?.avgFormScore || 90);
+      const blockTotal = matchingBlocks.reduce((sum, b) => sum + (b.totalReps ?? 0), 0);
+      const blockValid = matchingBlocks.reduce((sum, b) => sum + (b.validReps ?? b.totalReps ?? 0), 0);
+      const totalWeight = matchingBlocks.reduce((sum, b) => sum + Math.max(1, b.totalReps ?? 0), 0);
+      const blockScore = matchingBlocks.length > 0
+        ? matchingBlocks.reduce(
+            (sum, b) => sum + (b.avgFormScore ?? (session?.avgFormScore || 90)) * Math.max(1, b.totalReps ?? 0),
+            0
+          ) / totalWeight
+        : (session?.avgFormScore || 90);
+
+      // Isometric holds (Plank) log duration seconds in totalReps/validReps without per-rep records.
+      if (isIsometric) {
+        groups.push({
+          exerciseName: exName,
+          muscleGroup: meta.muscle,
+          category: meta.category,
+          isIsometric: true,
+          totalReps: blockTotal,
+          validReps: blockValid,
+          avgFormScore: blockScore,
+          reps: [],
+        });
+        return;
+      }
 
       let finalReps: RepData[] = [];
 
@@ -245,6 +276,7 @@ export default function SessionDetailPage() {
         exerciseName: exName,
         muscleGroup: meta.muscle,
         category: meta.category,
+        isIsometric: false,
         totalReps: totalCount,
         validReps: validCount,
         avgFormScore: avgScore,
@@ -282,6 +314,22 @@ export default function SessionDetailPage() {
       return prev.trimEnd() + '\n' + tagText;
     });
   };
+
+  const sessionVolume = useMemo(() => {
+    if (exerciseGroups.length > 0 && exerciseGroups.some(g => g.totalReps > 0 || g.validReps > 0)) {
+      return summarizeSessionVolume({ exerciseBlocks: exerciseGroups });
+    }
+    return session
+      ? summarizeSessionVolume(session)
+      : {
+          hasDynamic: true,
+          hasIsometric: false,
+          validRepCount: 0,
+          totalRepCount: 0,
+          validHoldSeconds: 0,
+          totalHoldSeconds: 0,
+        };
+  }, [exerciseGroups, session]);
 
   if (loading) {
     return (
@@ -368,7 +416,7 @@ export default function SessionDetailPage() {
       {/* KPI Performance Summary Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* KPI 1: Overall Form Score */}
-        <div className="glass-panel border border-white/5 rounded-2xl p-4 sm:p-5 relative overflow-hidden">
+        <div className="glass-panel border border-white/5 rounded-2xl p-4 sm:p-5 relative overflow-hidden min-w-0">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] sm:text-xs text-gray-400 font-semibold uppercase tracking-wider">Avg Form Score</span>
             <Award className={overallScore >= 80 ? "text-emerald-400" : overallScore >= 60 ? "text-amber-400" : "text-rose-400"} size={16} />
@@ -391,25 +439,70 @@ export default function SessionDetailPage() {
           </div>
         </div>
 
-        {/* KPI 2: Total Valid Reps */}
-        <div className="glass-panel border border-white/5 rounded-2xl p-4 sm:p-5">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] sm:text-xs text-gray-400 font-semibold uppercase tracking-wider">Valid Reps</span>
-            <CheckCircle2 className="text-emerald-400" size={16} />
-          </div>
-          <div className="flex items-baseline gap-1.5 sm:gap-2">
-            <span className="text-2xl sm:text-3xl font-black text-white">{session.totalValidReps || 0}</span>
-            <span className="text-xs sm:text-sm text-gray-400">/ {session.totalReps || 0} reps</span>
-          </div>
-          <p className="text-[11px] text-gray-500 mt-3 truncate">
-            {session.totalReps > 0 
-              ? `${Math.round(((session.totalValidReps || 0) / session.totalReps) * 100)}% valid compliance`
-              : 'Zero form faults logged'}
-          </p>
+        {/* KPI 2: Valid Reps or Plank Hold Timer */}
+        <div className="glass-panel border border-white/5 rounded-2xl p-4 sm:p-5 min-w-0">
+          {sessionVolume.hasIsometric && !sessionVolume.hasDynamic ? (
+            <>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] sm:text-xs text-gray-400 font-semibold uppercase tracking-wider">Plank Hold Timer</span>
+                <Timer className="text-[#00f3ff]" size={16} />
+              </div>
+              <div className="flex items-baseline gap-1.5 sm:gap-2">
+                <span className="text-2xl sm:text-3xl font-black text-[#00f3ff]">
+                  {formatTimerMMSS(sessionVolume.validHoldSeconds)}
+                </span>
+                <span className="text-xs sm:text-sm text-gray-400">
+                  ({sessionVolume.validHoldSeconds}s hold)
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-500 mt-3 truncate">
+                {sessionVolume.totalHoldSeconds > sessionVolume.validHoldSeconds
+                  ? `${Math.round((sessionVolume.validHoldSeconds / sessionVolume.totalHoldSeconds) * 100)}% valid hold alignment`
+                  : 'Continuous valid isometric hold'}
+              </p>
+            </>
+          ) : sessionVolume.hasIsometric && sessionVolume.hasDynamic ? (
+            <>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] sm:text-xs text-gray-400 font-semibold uppercase tracking-wider">Reps &amp; Hold Timer</span>
+                <CheckCircle2 className="text-emerald-400" size={16} />
+              </div>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <span className="text-2xl sm:text-3xl font-black text-white">{sessionVolume.validRepCount}</span>
+                <span className="text-xs sm:text-sm text-gray-400">/ {sessionVolume.totalRepCount} reps</span>
+                <span className="text-gray-600">•</span>
+                <span className="text-xl sm:text-2xl font-black text-[#00f3ff]">
+                  {formatTimerMMSS(sessionVolume.validHoldSeconds)}
+                </span>
+                <span className="text-xs text-gray-400">hold</span>
+              </div>
+              <p className="text-[11px] text-gray-500 mt-3 truncate">
+                {sessionVolume.totalRepCount > 0
+                  ? `${Math.round((sessionVolume.validRepCount / sessionVolume.totalRepCount) * 100)}% rep compliance • ${sessionVolume.validHoldSeconds}s plank`
+                  : `${sessionVolume.validHoldSeconds}s isometric hold`}
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] sm:text-xs text-gray-400 font-semibold uppercase tracking-wider">Valid Reps</span>
+                <CheckCircle2 className="text-emerald-400" size={16} />
+              </div>
+              <div className="flex items-baseline gap-1.5 sm:gap-2">
+                <span className="text-2xl sm:text-3xl font-black text-white">{sessionVolume.validRepCount}</span>
+                <span className="text-xs sm:text-sm text-gray-400">/ {sessionVolume.totalRepCount} reps</span>
+              </div>
+              <p className="text-[11px] text-gray-500 mt-3 truncate">
+                {sessionVolume.totalRepCount > 0 
+                  ? `${Math.round((sessionVolume.validRepCount / sessionVolume.totalRepCount) * 100)}% valid compliance`
+                  : 'Zero form faults logged'}
+              </p>
+            </>
+          )}
         </div>
 
         {/* KPI 3: Duration */}
-        <div className="glass-panel border border-white/5 rounded-2xl p-4 sm:p-5">
+        <div className="glass-panel border border-white/5 rounded-2xl p-4 sm:p-5 min-w-0">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] sm:text-xs text-gray-400 font-semibold uppercase tracking-wider">Total Duration</span>
             <Clock className="text-[#00f3ff]" size={16} />
@@ -428,14 +521,14 @@ export default function SessionDetailPage() {
         </div>
 
         {/* KPI 4: Exercises Performed */}
-        <div className="glass-panel border border-white/5 rounded-2xl p-4 sm:p-5">
+        <div className="glass-panel border border-white/5 rounded-2xl p-4 sm:p-5 min-w-0">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] sm:text-xs text-gray-400 font-semibold uppercase tracking-wider">Movements</span>
             <Dumbbell className="text-purple-400" size={16} />
           </div>
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-baseline gap-2 min-w-0">
             <span className="text-2xl sm:text-3xl font-black text-white">{exerciseGroups.length}</span>
-            <span className="text-[11px] text-gray-500 font-medium">exercises completed</span>
+            <span className="text-[11px] text-gray-500 font-medium truncate">exercises completed</span>
           </div>
           <div className="flex flex-wrap gap-1 mt-3">
             {exerciseGroups.slice(0, 4).map((g, idx) => (
@@ -450,7 +543,7 @@ export default function SessionDetailPage() {
       {/* Main Content Grid: Exercise Breakdown Tables (Left) & Feedback Hub (Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 sm:gap-8 items-start">
         {/* Left Column (7 cols): Separate Exercise Tables */}
-        <div className="xl:col-span-7 space-y-6">
+        <div className="xl:col-span-7 space-y-6 min-w-0">
           <div className="flex items-center justify-between">
             <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
               <Dumbbell className="text-[#00f3ff]" size={18} />
@@ -466,141 +559,234 @@ export default function SessionDetailPage() {
               No exercise telemetry recorded for this session.
             </div>
           ) : (
-            exerciseGroups.map((group, gIdx) => {
-              const groupAvg = Math.round(group.avgFormScore);
-              return (
-                <div key={gIdx} className="glass-panel border border-white/5 rounded-2xl p-5 sm:p-6 shadow-xl">
-                  {/* Card Header for Exercise */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-white/10 gap-3">
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#00f3ff] shadow-[0_0_8px_#00f3ff]"></span>
-                        <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">{group.exerciseName}</h3>
-                      </div>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className="text-xs text-gray-400">{group.muscleGroup}</span>
-                        <span className="text-gray-600">•</span>
-                        <span className="text-xs text-[#00f3ff]/80 font-medium">{group.category}</span>
-                      </div>
-                    </div>
+            (() => {
+              const isoGroups = exerciseGroups.filter(g => g.isIsometric);
+              const dynGroups = exerciseGroups.filter(g => !g.isIsometric);
+              const categorizedSections =
+                isoGroups.length > 0 && dynGroups.length > 0
+                  ? [
+                      {
+                        key: 'isometric',
+                        title: 'Isometric Hold Exercises (Timer)',
+                        badge: `${isoGroups.length} timed hold`,
+                        accent: 'text-[#00f3ff] border-[#00f3ff]/30 bg-[#00f3ff]/10',
+                        items: isoGroups,
+                      },
+                      {
+                        key: 'dynamic',
+                        title: 'Dynamic Repetition Exercises (Rep-Counted)',
+                        badge: `${dynGroups.length} rep-based`,
+                        accent: 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10',
+                        items: dynGroups,
+                      },
+                    ]
+                  : [{ key: 'all', title: '', badge: '', accent: '', items: exerciseGroups }];
 
-                    <div className="flex items-center gap-3 self-start sm:self-auto">
-                      <div className="text-left sm:text-right">
-                        <span className="text-[11px] text-gray-400 block font-medium">Compliance</span>
-                        <span className="text-xs font-bold text-white">
-                          {group.validReps} / {group.totalReps} Valid
-                        </span>
-                      </div>
-                      <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
-                        groupAvg >= 80 
-                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' 
-                          : groupAvg >= 60 
-                            ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' 
-                            : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-                      }`}>
-                        {groupAvg}% Form
+              return categorizedSections.map((section) => (
+                <div key={section.key} className="space-y-4">
+                  {section.title && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-xs font-bold uppercase tracking-wider text-gray-300 flex items-center gap-2 min-w-0">
+                        {section.key === 'isometric' ? (
+                          <Timer size={14} className="text-[#00f3ff] shrink-0" />
+                        ) : (
+                          <Dumbbell size={14} className="text-emerald-400 shrink-0" />
+                        )}
+                        <span>{section.title}</span>
+                      </span>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold whitespace-nowrap shrink-0 ${section.accent}`}>
+                        {section.badge}
                       </span>
                     </div>
-                  </div>
+                  )}
 
-                  {/* Rep-by-Rep Table with horizontal scroll defense */}
-                  <div className="overflow-x-auto mt-2 -mx-2 sm:mx-0 px-2 sm:px-0">
-                    <table className="w-full text-left border-collapse min-w-[500px]">
-                      <thead>
-                        <tr className="border-b border-white/5">
-                          <th className="py-3 px-2 text-gray-400 font-semibold text-[11px] sm:text-xs uppercase tracking-wider">Rep #</th>
-                          <th className="py-3 px-2 text-gray-400 font-semibold text-[11px] sm:text-xs uppercase tracking-wider">Status</th>
-                          <th className="py-3 px-2 text-gray-400 font-semibold text-[11px] sm:text-xs uppercase tracking-wider">Score</th>
-                          <th className="py-3 px-2 text-gray-400 font-semibold text-[11px] sm:text-xs uppercase tracking-wider">Biomechanical Analysis</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/5">
-                        {group.reps.map((rep) => {
-                          const repScore = Math.round(rep.formScore || 0);
-                          const hasErrors = rep.errorsDetected && rep.errorsDetected.length > 0;
-                          return (
-                            <tr key={rep.id} className="hover:bg-white/[0.02] transition-colors">
-                              {/* Rep Number */}
-                              <td className="py-3 px-2 text-white font-bold text-sm">
-                                <span className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-white/5 border border-white/10 text-gray-200 text-xs sm:text-sm">
-                                  {rep.repNumber}
+                  {section.items.map((group) => {
+                    const groupAvg = Math.round(group.avgFormScore);
+                    return (
+                      <div key={group.exerciseName} className="glass-panel border border-white/5 rounded-2xl p-5 sm:p-6 shadow-xl">
+                        {/* Card Header for Exercise */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-white/10 gap-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <span className="w-2.5 h-2.5 rounded-full bg-[#00f3ff] shadow-[0_0_8px_#00f3ff]"></span>
+                              <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">{group.exerciseName}</h3>
+                              {group.isIsometric && (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#00f3ff]/10 text-[#00f3ff] border border-[#00f3ff]/30 font-semibold">
+                                  Isometric Hold
                                 </span>
-                              </td>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-1">
+                              <span className="text-xs text-gray-400">{group.muscleGroup}</span>
+                              <span className="text-gray-600">•</span>
+                              <span className="text-xs text-[#00f3ff]/80 font-medium">{group.category}</span>
+                            </div>
+                          </div>
 
-                              {/* Status Badge */}
-                              <td className="py-3 px-2">
-                                {rep.isValid ? (
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 shadow-[0_0_10px_rgba(16,185,129,0.15)]">
-                                    <CheckCircle2 size={13} className="text-emerald-400" />
-                                    <span>Valid</span>
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/25 shadow-[0_0_10px_rgba(244,63,94,0.15)]">
-                                    <XCircle size={13} className="text-rose-400" />
-                                    <span>Fault</span>
-                                  </span>
-                                )}
-                              </td>
+                          <div className="flex items-center gap-3 self-start sm:self-auto">
+                            <div className="text-left sm:text-right">
+                              <span className="text-[11px] text-gray-400 block font-medium">
+                                {group.isIsometric ? 'Hold Timer' : 'Compliance'}
+                              </span>
+                              <span className={`text-xs font-bold ${group.isIsometric ? 'text-[#00f3ff]' : 'text-white'}`}>
+                                {group.isIsometric
+                                  ? formatHoldDisplay(group.validReps, group.totalReps)
+                                  : `${group.validReps} / ${group.totalReps} Valid`}
+                              </span>
+                            </div>
+                            <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
+                              groupAvg >= 80 
+                                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' 
+                                : groupAvg >= 60 
+                                  ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' 
+                                  : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                            }`}>
+                              {groupAvg}% Form
+                            </span>
+                          </div>
+                        </div>
 
-                              {/* Score Gradient Pill */}
-                              <td className="py-3 px-2">
-                                <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold border ${
-                                  repScore >= 80 
-                                    ? 'bg-gradient-to-r from-emerald-500/20 to-teal-500/20 text-emerald-300 border-emerald-500/30' 
-                                    : repScore >= 60 
-                                      ? 'bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-300 border-amber-500/30' 
-                                      : 'bg-gradient-to-r from-rose-500/20 to-red-500/20 text-rose-300 border-rose-500/30'
-                                }`}>
-                                  {repScore}%
+                        {group.isIsometric ? (
+                          <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="p-3.5 rounded-xl bg-[#00f3ff]/[0.05] border border-[#00f3ff]/20">
+                              <span className="text-[11px] text-gray-400 uppercase tracking-wider font-semibold block mb-1">
+                                Plank Hold Timer
+                              </span>
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-2xl font-black text-[#00f3ff]">
+                                  {formatTimerMMSS(group.validReps)}
                                 </span>
-                              </td>
+                                <span className="text-xs text-gray-400">
+                                  ({group.validReps}s valid)
+                                </span>
+                              </div>
+                            </div>
 
-                              {/* Biomechanical Issues / Form Notes */}
-                              <td className="py-3 px-2 text-xs sm:text-sm">
-                                {hasErrors ? (
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {rep.errorsDetected!.map((err, errIdx) => (
-                                      <span key={errIdx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] sm:text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/25">
-                                        <AlertTriangle size={11} className="text-amber-400" />
-                                        <span>{err}</span>
-                                      </span>
-                                    ))}
-                                  </div>
-                                ) : !rep.isValid ? (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] sm:text-xs font-medium bg-rose-500/10 text-rose-300 border border-rose-500/25">
-                                    <AlertTriangle size={11} className="text-rose-400" />
-                                    <span>Form breakdown / sub-threshold depth</span>
-                                  </span>
-                                ) : (
-                                  <span className="text-gray-400 text-xs font-medium inline-flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                                    Clean Form & Stable Joint Alignment
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10">
+                              <span className="text-[11px] text-gray-400 uppercase tracking-wider font-semibold block mb-1">
+                                Tracking Mode
+                              </span>
+                              <span className="text-sm font-bold text-white block">
+                                Isometric Hold
+                              </span>
+                              <span className="text-[11px] text-gray-400">
+                                Continuous posture timer (non-rep)
+                              </span>
+                            </div>
+
+                            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10">
+                              <span className="text-[11px] text-gray-400 uppercase tracking-wider font-semibold block mb-1">
+                                Biomechanical Alignment
+                              </span>
+                              <span className="text-xs font-medium text-emerald-300 inline-flex items-center gap-1.5">
+                                <CheckCircle2 size={13} className="text-emerald-400 shrink-0" />
+                                <span>Neutral spine &amp; hip-shoulder alignment ({groupAvg}% score)</span>
+                              </span>
+                            </div>
+                          </div>
+                        ) : (
+                          /* Rep-by-Rep Table with horizontal scroll defense */
+                          <div className="overflow-x-auto mt-2 -mx-2 sm:mx-0 px-2 sm:px-0">
+                            <table className="w-full text-left border-collapse min-w-[500px]">
+                              <thead>
+                                <tr className="border-b border-white/5">
+                                  <th className="py-3 px-2 text-gray-400 font-semibold text-[11px] sm:text-xs uppercase tracking-wider">Rep #</th>
+                                  <th className="py-3 px-2 text-gray-400 font-semibold text-[11px] sm:text-xs uppercase tracking-wider">Status</th>
+                                  <th className="py-3 px-2 text-gray-400 font-semibold text-[11px] sm:text-xs uppercase tracking-wider">Score</th>
+                                  <th className="py-3 px-2 text-gray-400 font-semibold text-[11px] sm:text-xs uppercase tracking-wider">Biomechanical Analysis</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-white/5">
+                                {group.reps.map((rep) => {
+                                  const repScore = Math.round(rep.formScore || 0);
+                                  const hasErrors = rep.errorsDetected && rep.errorsDetected.length > 0;
+                                  return (
+                                    <tr key={rep.id} className="hover:bg-white/[0.02] transition-colors">
+                                      {/* Rep Number */}
+                                      <td className="py-3 px-2 text-white font-bold text-sm">
+                                        <span className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-white/5 border border-white/10 text-gray-200 text-xs sm:text-sm">
+                                          {rep.repNumber}
+                                        </span>
+                                      </td>
+
+                                      {/* Status Badge */}
+                                      <td className="py-3 px-2">
+                                        {rep.isValid ? (
+                                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 shadow-[0_0_10px_rgba(16,185,129,0.15)]">
+                                            <CheckCircle2 size={13} className="text-emerald-400" />
+                                            <span>Valid</span>
+                                          </span>
+                                        ) : (
+                                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/25 shadow-[0_0_10px_rgba(244,63,94,0.15)]">
+                                            <XCircle size={13} className="text-rose-400" />
+                                            <span>Fault</span>
+                                          </span>
+                                        )}
+                                      </td>
+
+                                      {/* Score Gradient Pill */}
+                                      <td className="py-3 px-2">
+                                        <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold border ${
+                                          repScore >= 80 
+                                            ? 'bg-gradient-to-r from-emerald-500/20 to-teal-500/20 text-emerald-300 border-emerald-500/30' 
+                                            : repScore >= 60 
+                                              ? 'bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-300 border-amber-500/30' 
+                                              : 'bg-gradient-to-r from-rose-500/20 to-red-500/20 text-rose-300 border-rose-500/30'
+                                        }`}>
+                                          {repScore}%
+                                        </span>
+                                      </td>
+
+                                      {/* Biomechanical Issues / Form Notes */}
+                                      <td className="py-3 px-2 text-xs sm:text-sm">
+                                        {hasErrors ? (
+                                          <div className="flex flex-wrap gap-1.5">
+                                            {rep.errorsDetected!.map((err, errIdx) => (
+                                              <span key={errIdx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] sm:text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/25">
+                                                <AlertTriangle size={11} className="text-amber-400" />
+                                                <span>{err}</span>
+                                              </span>
+                                            ))}
+                                          </div>
+                                        ) : !rep.isValid ? (
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] sm:text-xs font-medium bg-rose-500/10 text-rose-300 border border-rose-500/25">
+                                            <AlertTriangle size={11} className="text-rose-400" />
+                                            <span>Form breakdown / sub-threshold depth</span>
+                                          </span>
+                                        ) : (
+                                          <span className="text-gray-400 text-xs font-medium inline-flex items-center gap-1.5">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                                            Clean Form & Stable Joint Alignment
+                                          </span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })
+              ));
+            })()
           )}
         </div>
 
         {/* Right Column (5 cols): Feedback Panel (Role Aware) */}
-        <div className="xl:col-span-5 space-y-6">
+        <div className="xl:col-span-5 space-y-6 min-w-0">
           {isCoach ? (
             /* COACH VIEW: Interactive Feedback Composer */
             <div className="glass-panel border border-white/5 rounded-2xl p-5 sm:p-6 xl:sticky xl:top-6 shadow-xl">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-white font-bold flex items-center gap-2 text-sm sm:text-base">
-                  <MessageSquare className="text-[#00f3ff]" size={18} />
-                  <span>Session Feedback (Sent to App)</span>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <h3 className="text-white font-bold flex items-center gap-1.5 text-[12px] sm:text-sm xl:text-[13px] 2xl:text-[15px] whitespace-nowrap min-w-0">
+                  <MessageSquare className="text-[#00f3ff] shrink-0" size={16} />
+                  <span className="truncate">Session Feedback (Sent to App)</span>
                 </h3>
-                <span className="text-[11px] px-2 py-0.5 rounded bg-[#00f3ff]/10 text-[#00f3ff] border border-[#00f3ff]/20 font-semibold">
+                <span className="text-[10.5px] sm:text-[11px] px-2 py-0.5 rounded bg-[#00f3ff]/10 text-[#00f3ff] border border-[#00f3ff]/20 font-semibold whitespace-nowrap shrink-0">
                   Direct Sync
                 </span>
               </div>
@@ -700,12 +886,12 @@ export default function SessionDetailPage() {
           ) : (
             /* ATHLETE VIEW: Coach's Feedback & Assessment Display Card */
             <div className="glass-panel border border-white/5 rounded-2xl p-5 sm:p-6 xl:sticky xl:top-6 shadow-xl space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-white/10">
-                <h3 className="text-white font-bold flex items-center gap-2 text-sm sm:text-base">
-                  <Shield className="text-[#00f3ff]" size={18} />
-                  <span>Coach's Evaluation</span>
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+                <h3 className="text-white font-bold flex items-center gap-2 text-sm sm:text-base whitespace-nowrap min-w-0">
+                  <Shield className="text-[#00f3ff] shrink-0" size={18} />
+                  <span className="truncate">Coach's Evaluation</span>
                 </h3>
-                <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#00f3ff]/10 text-[#00f3ff] border border-[#00f3ff]/20 font-semibold">
+                <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#00f3ff]/10 text-[#00f3ff] border border-[#00f3ff]/20 font-semibold whitespace-nowrap shrink-0">
                   Personal Feedback
                 </span>
               </div>

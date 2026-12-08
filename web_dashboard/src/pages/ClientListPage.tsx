@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
 import { generateAssessmentPdf } from '../utils/pdfExport';
+import { enrichSessionsWithExerciseBlocks } from '../utils/sessionEnricher';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function ClientListPage() {
@@ -85,11 +86,12 @@ export default function ClientListPage() {
     try {
       const sRef = firestoreCollection(db, 'users', currentUser.uid, 'workout_sessions');
       const snap = await firestoreGetDocs(sRef);
-      const sessions = snap.docs.map(d => {
+      const rawSessions = snap.docs.map(d => {
         const data = d.data();
         const sessionDate = data.sessionDate?.toDate ? data.sessionDate.toDate() : new Date(data.sessionDate);
         return { id: d.id, ...data, sessionDate };
       });
+      const sessions = await enrichSessionsWithExerciseBlocks(currentUser.uid, rawSessions);
 
       generateAssessmentPdf({
         athlete: userProfile,

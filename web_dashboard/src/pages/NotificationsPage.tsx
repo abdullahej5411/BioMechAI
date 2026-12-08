@@ -14,6 +14,25 @@ import {
   X, 
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import {
+  formatSessionVolumeDisplay,
+  formatTimerMMSS,
+  type ExerciseBlockLike,
+} from '../utils/exerciseFormat';
+import { enrichSessionsWithExerciseBlocks } from '../utils/sessionEnricher';
+
+interface WorkoutSessionDoc {
+  id: string;
+  sessionDate?: { toDate?: () => Date } | string | number | Date;
+  trainerFeedback?: string;
+  avgFormScore?: number;
+  exerciseCount?: number;
+  exerciseNames?: string[];
+  exerciseBlocks?: ExerciseBlockLike[];
+  totalValidReps?: number;
+  validReps?: number;
+  totalReps?: number;
+}
 
 interface NotificationItem {
   id: string;
@@ -68,24 +87,44 @@ export default function NotificationsPage() {
             try {
               const sessionsRef = collection(db, 'users', athleteUid, 'workout_sessions');
               const sSnap = await getDocs(sessionsRef);
-              
-              sSnap.forEach(sDoc => {
-                const s = sDoc.data();
-                const sessionDate = s.sessionDate?.toDate ? s.sessionDate.toDate() : (s.sessionDate ? new Date(s.sessionDate) : new Date());
+              const rawSessions: WorkoutSessionDoc[] = sSnap.docs.map((sDoc) => ({
+                id: sDoc.id,
+                ...(sDoc.data() as Omit<WorkoutSessionDoc, 'id'>),
+              }));
+              const enrichedSessions = await enrichSessionsWithExerciseBlocks(athleteUid, rawSessions, {
+                plankOnly: true,
+              });
+
+              enrichedSessions.forEach((s) => {
+                const rawDate = s.sessionDate;
+                const sessionDate =
+                  rawDate && typeof rawDate === 'object' && 'toDate' in rawDate && typeof rawDate.toDate === 'function'
+                    ? rawDate.toDate()
+                    : rawDate
+                      ? new Date(rawDate as string | number | Date)
+                      : new Date();
                 const hasFeedback = Boolean(s.trainerFeedback && s.trainerFeedback.trim().length > 0);
                 const score = Math.round(s.avgFormScore || 0);
+                const exCount = s.exerciseCount || s.exerciseNames?.length || 1;
+                const exLabel = `${exCount} ${exCount === 1 ? 'exercise' : 'exercises'}`;
+                const vol = formatSessionVolumeDisplay(s);
+                const volumePhrase = vol.isTimerOnly
+                  ? vol.value
+                  : vol.isMixed
+                    ? `${vol.summary.validRepCount}/${vol.summary.totalRepCount} valid reps • ${formatTimerMMSS(vol.summary.validHoldSeconds)} plank hold`
+                    : `${vol.summary.validRepCount}/${vol.summary.totalRepCount} valid reps`;
 
                 items.push({
-                  id: `coach_session_${sDoc.id}`,
+                  id: `coach_session_${s.id}`,
                   type: 'workout',
                   title: `${athleteName} completed a workout`,
-                  subtitle: `${s.exerciseCount || s.exerciseNames?.length || 1} exercises • ${s.totalValidReps || 0}/${s.totalReps || 0} valid reps (${score}% form)`,
+                  subtitle: `${exLabel} • ${volumePhrase} (${score}% form)`,
                   timestamp: sessionDate,
                   isRead: hasFeedback,
-                  link: `/session/${sDoc.id}?uid=${athleteUid}`,
+                  link: `/session/${s.id}?uid=${athleteUid}`,
                   athleteName,
                   athleteUid,
-                  sessionId: sDoc.id,
+                  sessionId: s.id,
                   formScore: score,
                   totalReps: s.totalReps,
                   feedbackSnippet: s.trainerFeedback,

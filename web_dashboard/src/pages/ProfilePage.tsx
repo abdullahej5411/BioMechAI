@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { generateAssessmentPdf } from '../utils/pdfExport';
+import { enrichSessionsWithExerciseBlocks } from '../utils/sessionEnricher';
 
 export default function ProfilePage() {
   const { currentUser, userProfile, refreshProfile } = useAuth();
@@ -224,21 +225,12 @@ export default function ProfilePage() {
       // 1. Fetch workout sessions and enrich with granular exercise blocks
       const sRef = collection(db, 'users', currentUser.uid, 'workout_sessions');
       const snap = await getDocs(sRef);
-      const sessions = await Promise.all(snap.docs.map(async (d) => {
+      const rawSessions = snap.docs.map((d) => {
         const data = d.data();
         const sessionDate = data.sessionDate?.toDate ? data.sessionDate.toDate() : new Date(data.sessionDate);
-        let exerciseBlocks: any[] = [];
-        try {
-          const exRef = collection(db, 'users', currentUser.uid, 'workout_sessions', d.id, 'exercises');
-          const exSnap = await getDocs(exRef);
-          if (!exSnap.empty) {
-            exerciseBlocks = exSnap.docs.map(ed => ({ id: ed.id, ...ed.data() }));
-          }
-        } catch {
-          // fallback gracefully
-        }
-        return { id: d.id, ...data, sessionDate, exerciseBlocks };
-      }));
+        return { id: d.id, ...data, sessionDate };
+      });
+      const sessions = await enrichSessionsWithExerciseBlocks(currentUser.uid, rawSessions);
 
       // 2. Fetch latest body scan measurements (anthropometry photogrammetry)
       let latestScan: any = null;

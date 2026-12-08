@@ -55,7 +55,7 @@ function Layout({ children }: { children: React.ReactNode }) {
         <Sidebar onClose={() => setIsSidebarOpen(false)} />
       </div>
 
-      <div className="flex-1 overflow-y-auto relative h-[calc(100vh-73px)] md:h-screen">
+      <div className="flex-1 min-w-0 overflow-y-auto relative h-[calc(100vh-73px)] md:h-screen">
         <AnimatePresence mode="wait">
           <motion.div
             key={location.pathname}

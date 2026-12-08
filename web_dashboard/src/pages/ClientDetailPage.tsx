@@ -7,6 +7,7 @@ import { collection, getDocs, doc, getDoc, updateDoc } from 'firebase/firestore'
 import { db } from '../firebase';
 import { ArrowLeft, Activity, Download, UserMinus } from 'lucide-react';
 import { generateAssessmentPdf } from '../utils/pdfExport';
+import { enrichSessionsWithExerciseBlocks } from '../utils/sessionEnricher';
 
 export default function ClientDetailPage() {
   const { uid } = useParams();
@@ -121,20 +122,7 @@ export default function ClientDetailPage() {
     if (!client || !uid) return;
     setIsExporting(true);
     try {
-      const enrichedSessions = await Promise.all(sessions.map(async (s) => {
-        if (s.exerciseBlocks && s.exerciseBlocks.length > 0) return s;
-        try {
-          const exRef = collection(db, 'users', uid, 'workout_sessions', s.id, 'exercises');
-          const exSnap = await getDocs(exRef);
-          if (!exSnap.empty) {
-            const blocks = exSnap.docs.map(ed => ({ id: ed.id, ...ed.data() }));
-            return { ...s, exerciseBlocks: blocks };
-          }
-        } catch {
-          // fallback
-        }
-        return s;
-      }));
+      const enrichedSessions = await enrichSessionsWithExerciseBlocks(uid, sessions);
 
       generateAssessmentPdf({
         athlete: client,

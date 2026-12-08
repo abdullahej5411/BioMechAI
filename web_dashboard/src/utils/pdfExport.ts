@@ -1,4 +1,11 @@
 import jsPDF from 'jspdf';
+import {
+  formatHoldDisplay,
+  formatSessionVolumeDisplay,
+  formatTimerMMSS,
+  isIsometricExercise,
+  type ExerciseBlockLike,
+} from './exerciseFormat';
 
 export interface AssessmentPdfData {
   athlete: {
@@ -23,8 +30,13 @@ export interface AssessmentPdfData {
   }>;
 }
 
-function getKineticChain(exerciseName: string, fallback?: string): string {
-  if (fallback && fallback.trim().length > 0) return fallback;
+function getKineticChain(exerciseName?: string, fallback?: string): string {
+  if (fallback && fallback.trim().length > 0) {
+    if (isIsometricExercise(exerciseName) && fallback.trim().toLowerCase() === 'core') {
+      return 'Core (Isometric Spine Stability)';
+    }
+    return fallback;
+  }
   const name = (exerciseName || '').toLowerCase();
   if (name.includes('squat')) return 'Lower Body (Quads, Glutes & Knee Stability)';
   if (name.includes('push')) return 'Upper Body (Pectorals, Deltoids & Triceps)';
@@ -247,7 +259,7 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
     doc.setTextColor(255, 255, 255);
     doc.text('Date', 18, y + 4.8);
     doc.text('All Exercises Performed', 48, y + 4.8);
-    doc.text('Total Reps', 128, y + 4.8);
+    doc.text('Volume', 128, y + 4.8);
     doc.text('Duration', 154, y + 4.8);
     doc.text('Avg Form', 178, y + 4.8);
     y += 7;
@@ -276,8 +288,15 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
       doc.text(exList.length > 48 ? exList.slice(0, 46) + '...' : exList, 48, y + 4.8);
       doc.setFontSize(8.5);
 
-      const repDisplay = `${s.validReps ?? s.totalReps ?? 0}/${s.totalReps ?? s.validReps ?? 0} valid`;
-      doc.text(repDisplay, 128, y + 4.8);
+      const vol = formatSessionVolumeDisplay(s);
+      const volumeDisplay = vol.isTimerOnly
+        ? vol.value
+        : vol.isMixed
+          ? `${vol.summary.validRepCount}r + ${formatTimerMMSS(vol.summary.validHoldSeconds)}`
+          : `${vol.summary.validRepCount}/${vol.summary.totalRepCount} valid`;
+      doc.setFontSize(volumeDisplay.length > 13 ? 7.5 : 8);
+      doc.text(volumeDisplay, 128, y + 4.8);
+      doc.setFontSize(8.5);
 
       doc.text(`${s.totalDuration || 0}s`, 154, y + 4.8);
 
@@ -294,7 +313,6 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
 
   // ================= PAGE 2: GRANULAR EXERCISE BREAKDOWN =================
   doc.addPage();
-  let p2Y = 14;
 
   // Header Banner Page 2
   doc.setFillColor(15, 23, 42);
@@ -310,9 +328,9 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(148, 163, 184);
-  doc.text('Granular Movement Kinematics & Exercise Repetition Breakdown', 14, 19);
+  doc.text('Granular Movement Kinematics — Repetition vs Isometric Hold Categorization', 14, 19);
 
-  p2Y = 32;
+  let p2Y = 32;
 
   // Section 4 Title
   doc.setFont('helvetica', 'bold');
@@ -325,14 +343,27 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    'Detailed kinematic breakdown of every movement performed, target muscle kinetic chain, rep volume, and form score.',
+    'Movements are categorized by tracking mode: Dynamic Repetition Exercises (rep counts) and Isometric Hold Exercises (timed hold duration).',
     14,
     p2Y
   );
-  p2Y += 6;
+  p2Y += 7;
 
-  // Helper to draw Section 4 Table Header
-  const drawP2TableHeader = (currentY: number) => {
+  const addContinuationPage = (): number => {
+    doc.addPage();
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 0, pageWidth, 20, 'F');
+    doc.setFillColor(0, 243, 255);
+    doc.rect(0, 20, pageWidth, 1.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(0, 243, 255);
+    doc.text('BioMechAI CLINICAL ASSESSMENT REPORT (CONT.)', 14, 12);
+    return 28;
+  };
+
+  // Helper to draw a categorized Section 4 table header
+  const drawP2TableHeader = (currentY: number, volumeHeader: string) => {
     doc.setFillColor(15, 23, 42);
     doc.rect(14, currentY, pageWidth - 28, 7.5, 'F');
     doc.setFont('helvetica', 'bold');
@@ -341,122 +372,198 @@ export function generateAssessmentPdf({ athlete, sessions, latestScan, bodyMeasu
     doc.text('Session Date', 18, currentY + 5);
     doc.text('Movement / Exercise', 44, currentY + 5);
     doc.text('Target Kinetic Chain / Muscle Group', 82, currentY + 5);
-    doc.text('Reps (Valid/Total)', 142, currentY + 5);
+    doc.text(volumeHeader, 142, currentY + 5);
     doc.text('Form Score', 178, currentY + 5);
     return currentY + 7.5;
   };
 
-  p2Y = drawP2TableHeader(p2Y);
-
-  // Collect all granular exercise movements across sessions
   interface GranularMovementRow {
     dateStr: string;
     exerciseName: string;
     kineticChain: string;
-    repText: string;
+    volumeText: string;
     score: number;
   }
 
-  const granularRows: GranularMovementRow[] = [];
+  const dynamicRows: GranularMovementRow[] = [];
+  const isometricRows: GranularMovementRow[] = [];
 
   sessions.forEach((s) => {
     const sDate = s.sessionDate?.toLocaleDateString ? s.sessionDate.toLocaleDateString() : new Date(s.sessionDate).toLocaleDateString();
 
     if (s.exerciseBlocks && Array.isArray(s.exerciseBlocks) && s.exerciseBlocks.length > 0) {
-      s.exerciseBlocks.forEach((block: any) => {
-        const validR = block.validReps ?? block.totalReps ?? 0;
-        const totalR = block.totalReps ?? block.validReps ?? 0;
-        granularRows.push({
+      s.exerciseBlocks.forEach((block: ExerciseBlockLike) => {
+        const validVal = Number(block.validReps ?? block.totalReps ?? 0) || 0;
+        const totalVal = Number(block.totalReps ?? block.validReps ?? 0) || 0;
+        const isIso = isIsometricExercise(block.exerciseName);
+
+        const row: GranularMovementRow = {
           dateStr: sDate,
           exerciseName: block.exerciseName || 'Exercise',
-          kineticChain: getKineticChain(block.exerciseName, block.muscleGroup),
-          repText: `${validR} / ${totalR} Valid`,
+          kineticChain: getKineticChain(block.exerciseName || 'Exercise', block.muscleGroup),
+          volumeText: isIso ? formatHoldDisplay(validVal, totalVal) : `${validVal} / ${totalVal} Valid`,
           score: Math.round(block.avgFormScore || s.avgFormScore || 0),
-        });
+        };
+
+        if (isIso) {
+          isometricRows.push(row);
+        } else {
+          dynamicRows.push(row);
+        }
       });
     } else if (s.exerciseNames && Array.isArray(s.exerciseNames) && s.exerciseNames.length > 0) {
-      const avgRepsPerEx = Math.max(1, Math.round((s.totalReps || s.validReps || 0) / s.exerciseNames.length));
-      s.exerciseNames.forEach((name: string) => {
-        granularRows.push({
-          dateStr: sDate,
-          exerciseName: name,
-          kineticChain: getKineticChain(name),
-          repText: `${avgRepsPerEx} Reps`,
-          score: Math.round(s.avgFormScore || 0),
-        });
+      const names: string[] = s.exerciseNames;
+      const isoNames = names.filter((n) => isIsometricExercise(n));
+      const dynNames = names.filter((n) => !isIsometricExercise(n));
+      const rawTotal = Number(s.totalReps ?? s.totalValidReps ?? s.validReps ?? 0) || 0;
+      const rawValid = Number(s.totalValidReps ?? s.validReps ?? s.totalReps ?? 0) || 0;
+
+      names.forEach((name: string) => {
+        const isIso = isIsometricExercise(name);
+        if (isIso) {
+          const volumeText =
+            dynNames.length === 0
+              ? formatHoldDisplay(Math.max(1, Math.round(rawValid / Math.max(1, isoNames.length))))
+              : 'Timed Hold';
+          isometricRows.push({
+            dateStr: sDate,
+            exerciseName: name,
+            kineticChain: getKineticChain(name),
+            volumeText,
+            score: Math.round(s.avgFormScore || 0),
+          });
+        } else {
+          const estReps = Math.max(1, Math.round(rawTotal / Math.max(1, dynNames.length)));
+          dynamicRows.push({
+            dateStr: sDate,
+            exerciseName: name,
+            kineticChain: getKineticChain(name),
+            volumeText: `${estReps} Reps`,
+            score: Math.round(s.avgFormScore || 0),
+          });
+        }
       });
     } else {
-      granularRows.push({
+      dynamicRows.push({
         dateStr: sDate,
         exerciseName: 'General Workout',
         kineticChain: 'Full-Body Musculoskeletal Chain',
-        repText: `${s.validReps ?? s.totalReps ?? 0} Reps`,
+        volumeText: `${s.totalValidReps ?? s.validReps ?? s.totalReps ?? 0} Reps`,
         score: Math.round(s.avgFormScore || 0),
       });
     }
   });
 
-  if (granularRows.length === 0) {
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(8.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text('No detailed exercise sessions recorded yet.', 18, p2Y + 6);
-    p2Y += 10;
-  } else {
+  const renderCategorySection = (
+    categoryTitle: string,
+    categorySubtitle: string,
+    volumeHeader: string,
+    rows: GranularMovementRow[],
+    accentRgb: [number, number, number],
+    currentY: number
+  ): number => {
+    let yCursor = currentY;
+    // Ensure space for category heading + subtitle + table header + first row
+    if (yCursor + 28 > pageHeight - 20) {
+      yCursor = addContinuationPage();
+    }
+
+    // Category sub-header with vertical accent bar
+    doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+    doc.rect(14, yCursor, 2.2, 8.5, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(categoryTitle, 18.5, yCursor + 3.8);
+
     doc.setFont('helvetica', 'normal');
-    granularRows.forEach((row, idx) => {
-      // Auto-paginate if row exceeds printable height
-      if (p2Y + 8 > pageHeight - 20) {
-        doc.addPage();
-        doc.setFillColor(15, 23, 42);
-        doc.rect(0, 0, pageWidth, 20, 'F');
-        doc.setFillColor(0, 243, 255);
-        doc.rect(0, 20, pageWidth, 1.5, 'F');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(12);
-        doc.setTextColor(0, 243, 255);
-        doc.text('BioMechAI CLINICAL ASSESSMENT REPORT (CONT.)', 14, 12);
-        p2Y = 28;
-        p2Y = drawP2TableHeader(p2Y);
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(categorySubtitle, 18.5, yCursor + 8);
+    yCursor += 11;
+
+    yCursor = drawP2TableHeader(yCursor, volumeHeader);
+
+    rows.forEach((row, idx) => {
+      if (yCursor + 8 > pageHeight - 20) {
+        yCursor = addContinuationPage();
+        yCursor = drawP2TableHeader(yCursor, volumeHeader);
       }
 
       const bg = idx % 2 === 0 ? 255 : 248;
       doc.setFillColor(bg, bg, bg);
-      doc.rect(14, p2Y, pageWidth - 28, 7.5, 'F');
+      doc.rect(14, yCursor, pageWidth - 28, 7.5, 'F');
       doc.setDrawColor(226, 232, 240);
-      doc.rect(14, p2Y, pageWidth - 28, 7.5, 'S');
+      doc.rect(14, yCursor, pageWidth - 28, 7.5, 'S');
 
       // Date
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(71, 85, 105);
-      doc.text(row.dateStr, 18, p2Y + 5);
+      doc.text(row.dateStr, 18, yCursor + 5);
 
       // Movement Name
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text(row.exerciseName, 44, p2Y + 5);
+      const exTitle = row.exerciseName.length > 22 ? row.exerciseName.slice(0, 20) + '...' : row.exerciseName;
+      doc.text(exTitle, 44, yCursor + 5);
 
       // Kinetic Chain
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(71, 85, 105);
       doc.setFontSize(7.5);
-      doc.text(row.kineticChain, 82, p2Y + 5);
+      const chainText = row.kineticChain.length > 46 ? row.kineticChain.slice(0, 44) + '...' : row.kineticChain;
+      doc.text(chainText, 82, yCursor + 5);
 
-      // Reps
+      // Volume (Reps or Hold Timer)
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(30, 41, 59);
+      doc.setTextColor(accentRgb[0] === 0 ? 0 : 30, accentRgb[0] === 0 ? 140 : 41, accentRgb[0] === 0 ? 165 : 59);
       doc.setFontSize(8);
-      doc.text(row.repText, 142, p2Y + 5);
+      doc.text(row.volumeText, 142, yCursor + 5);
 
       // Form Score
       if (row.score >= 80) doc.setTextColor(34, 197, 94);
       else if (row.score >= 60) doc.setTextColor(234, 179, 8);
       else doc.setTextColor(239, 68, 68);
-      doc.text(`${row.score}%`, 178, p2Y + 5);
+      doc.text(`${row.score}%`, 178, yCursor + 5);
 
-      p2Y += 7.5;
+      yCursor += 7.5;
     });
+
+    return yCursor + 7;
+  };
+
+  if (dynamicRows.length === 0 && isometricRows.length === 0) {
+    const emptyY = drawP2TableHeader(p2Y, 'Volume (Reps / Hold)');
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('No detailed exercise sessions recorded yet.', 18, emptyY + 6);
+  } else {
+    const hasBothCategories = dynamicRows.length > 0 && isometricRows.length > 0;
+
+    if (dynamicRows.length > 0) {
+      p2Y = renderCategorySection(
+        hasBothCategories ? '4A. DYNAMIC REPETITION EXERCISES' : 'DYNAMIC REPETITION EXERCISES',
+        'Rep-counted movements evaluated across joint flexion/extension cycles.',
+        'Reps (Valid/Total)',
+        dynamicRows,
+        [15, 23, 42],
+        p2Y
+      );
+    }
+
+    if (isometricRows.length > 0) {
+      renderCategorySection(
+        hasBothCategories ? '4B. ISOMETRIC HOLD EXERCISES (TIMED POSTURE)' : 'ISOMETRIC HOLD EXERCISES (TIMED POSTURE)',
+        'Static core stabilization exercises tracked continuously via posture hold timer (MM:SS).',
+        'Hold Timer (Valid)',
+        isometricRows,
+        [0, 165, 190],
+        p2Y
+      );
+    }
   }
 
   // ================= DYNAMIC RUNNING FOOTERS =================

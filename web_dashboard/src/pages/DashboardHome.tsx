@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, useRef, useMemo } from 'react';
+import { useEffect, useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../firebase';
 import { collection, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
@@ -8,6 +8,7 @@ import {
   Target, 
   Activity, 
   Flame, 
+  Timer,
   Users, 
   ChevronDown, 
   Check, 
@@ -23,6 +24,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { generateAssessmentPdf } from '../utils/pdfExport';
+import {
+  formatSessionVolumeDisplay,
+  formatTimerMMSS,
+  isIsometricExercise,
+  summarizeSessionVolume,
+} from '../utils/exerciseFormat';
+import { enrichSessionsWithExerciseBlocks } from '../utils/sessionEnricher';
 
 export default function DashboardHome() {
   const navigate = useNavigate();
@@ -92,7 +100,10 @@ export default function DashboardHome() {
               return { id: d.id, ...data, sessionDate };
             })
             .sort((a, b) => a.sessionDate.getTime() - b.sessionDate.getTime());
-          setSessions(fetchedSessions);
+          const enrichedSessions = await enrichSessionsWithExerciseBlocks(uid, fetchedSessions, {
+            plankOnly: true,
+          });
+          setSessions(enrichedSessions);
 
           // 2. Fetch latest body scan measurements (anthropometry)
           try {
@@ -141,7 +152,10 @@ export default function DashboardHome() {
         const sessionDate = data.sessionDate?.toDate ? data.sessionDate.toDate() : new Date(data.sessionDate);
         return { id: d.id, ...data, sessionDate };
       }).sort((a, b) => a.sessionDate.getTime() - b.sessionDate.getTime());
-      setSessions(fetchedSessions);
+      const enrichedSessions = await enrichSessionsWithExerciseBlocks(client.uid, fetchedSessions, {
+        plankOnly: true,
+      });
+      setSessions(enrichedSessions);
     } catch (err) {
       console.error(err);
     } finally {
@@ -189,20 +203,7 @@ export default function DashboardHome() {
     if (!userProfile || !currentUser) return;
     setIsExporting(true);
     try {
-      const enrichedSessions = await Promise.all(sessions.map(async (s) => {
-        if (s.exerciseBlocks && s.exerciseBlocks.length > 0) return s;
-        try {
-          const exRef = collection(db, 'users', currentUser.uid, 'workout_sessions', s.id, 'exercises');
-          const exSnap = await getDocs(exRef);
-          if (!exSnap.empty) {
-            const blocks = exSnap.docs.map(ed => ({ id: ed.id, ...ed.data() }));
-            return { ...s, exerciseBlocks: blocks };
-          }
-        } catch {
-          // fallback
-        }
-        return s;
-      }));
+      const enrichedSessions = await enrichSessionsWithExerciseBlocks(currentUser.uid, sessions);
 
       generateAssessmentPdf({
         athlete: userProfile,
@@ -218,7 +219,21 @@ export default function DashboardHome() {
     }
   };
 
-  const totalValidReps = sessions.reduce((acc, s) => acc + (s.totalValidReps || 0), 0);
+  const volumeTotals = useMemo(() => {
+    return sessions.reduce(
+      (acc, s) => {
+        const vol = summarizeSessionVolume(s);
+        acc.validReps += vol.validRepCount;
+        acc.plankSeconds += vol.validHoldSeconds;
+        return acc;
+      },
+      { validReps: 0, plankSeconds: 0 }
+    );
+  }, [sessions]);
+
+  const isPlankOnlyAthlete = volumeTotals.plankSeconds > 0 && volumeTotals.validReps === 0;
+  const hasMixedVolume = volumeTotals.plankSeconds > 0 && volumeTotals.validReps > 0;
+
   const avgScore = sessions.length > 0 
     ? Math.floor(sessions.reduce((acc, s) => acc + (s.avgFormScore || 0), 0) / sessions.length).toFixed(1) 
     : "0.0";
@@ -226,7 +241,7 @@ export default function DashboardHome() {
   const chartData = sessions.slice(-10).map((s, i) => ({
     name: `S${i+1}`,
     score: s.avgFormScore || 0,
-    reps: s.totalValidReps || 0
+    reps: summarizeSessionVolume(s).validRepCount
   }));
 
   // Chronologically sorted sessions (most recent first) for Workout History Log
@@ -448,12 +463,43 @@ export default function DashboardHome() {
         </motion.div>
 
         <motion.div variants={itemVariants} className="glass-panel glass-panel-hover p-5 sm:p-6 rounded-2xl relative overflow-hidden sm:col-span-2 md:col-span-1">
-          <div className="absolute -right-4 -top-4 text-white/5"><Flame size={100} /></div>
-          <div className="flex items-center gap-3 sm:gap-4 mb-3 sm:mb-4">
-            <div className="p-2.5 sm:p-3 bg-amber-500/10 rounded-xl text-amber-400"><Flame size={22} /></div>
-            <h3 className="text-gray-400 font-medium text-xs sm:text-sm">Total Valid Reps</h3>
+          <div className="absolute -right-4 -top-4 text-white/5">
+            {isPlankOnlyAthlete ? <Timer size={100} /> : <Flame size={100} />}
           </div>
-          <p className="text-3xl sm:text-4xl font-bold text-white">{totalValidReps}</p>
+          <div className="flex items-center gap-3 sm:gap-4 mb-3 sm:mb-4">
+            <div className={`p-2.5 sm:p-3 rounded-xl ${isPlankOnlyAthlete ? 'bg-[#00f3ff]/10 text-[#00f3ff]' : 'bg-amber-500/10 text-amber-400'}`}>
+              {isPlankOnlyAthlete ? <Timer size={22} /> : <Flame size={22} />}
+            </div>
+            <h3 className="text-gray-400 font-medium text-xs sm:text-sm">
+              {isPlankOnlyAthlete
+                ? 'Plank Hold Timer'
+                : hasMixedVolume
+                  ? 'Valid Reps & Plank Timer'
+                  : 'Total Valid Reps'}
+            </h3>
+          </div>
+          {isPlankOnlyAthlete ? (
+            <div className="flex items-baseline gap-2">
+              <p className="text-3xl sm:text-4xl font-bold text-[#00f3ff]">
+                {formatTimerMMSS(volumeTotals.plankSeconds)}
+              </p>
+              <span className="text-gray-500 text-xs sm:text-sm">
+                ({volumeTotals.plankSeconds}s hold)
+              </span>
+            </div>
+          ) : hasMixedVolume ? (
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+              <span className="text-3xl sm:text-4xl font-bold text-white">{volumeTotals.validReps}</span>
+              <span className="text-gray-500 text-xs sm:text-sm">reps</span>
+              <span className="text-gray-600">•</span>
+              <span className="text-2xl sm:text-3xl font-bold text-[#00f3ff]">
+                {formatTimerMMSS(volumeTotals.plankSeconds)}
+              </span>
+              <span className="text-gray-500 text-xs sm:text-sm">plank</span>
+            </div>
+          ) : (
+            <p className="text-3xl sm:text-4xl font-bold text-white">{volumeTotals.validReps}</p>
+          )}
         </motion.div>
       </div>
 
@@ -533,6 +579,7 @@ export default function DashboardHome() {
                 ? `${Math.floor(durationSec / 60)}m ${durationSec % 60}s` 
                 : `${durationSec}s`;
               const exNames = session.exerciseNames || [];
+              const volumeDisplay = formatSessionVolumeDisplay(session);
 
               return (
                 <div 
@@ -558,11 +605,22 @@ export default function DashboardHome() {
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       {exNames.length > 0 ? (
-                        exNames.map((name: string, i: number) => (
-                          <span key={i} className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/5 text-gray-300 border border-white/10 font-medium">
-                            {name}
-                          </span>
-                        ))
+                        exNames.map((name: string, i: number) => {
+                          const isIso = isIsometricExercise(name);
+                          return (
+                            <span
+                              key={i}
+                              className={`text-[11px] px-2.5 py-0.5 rounded-full border font-medium inline-flex items-center gap-1 ${
+                                isIso
+                                  ? 'bg-[#00f3ff]/10 text-[#00f3ff] border-[#00f3ff]/25'
+                                  : 'bg-white/5 text-gray-300 border-white/10'
+                              }`}
+                            >
+                              {isIso && <Timer size={10} />}
+                              <span>{name}</span>
+                            </span>
+                          );
+                        })
                       ) : (
                         <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/5 text-gray-400 border border-white/10 font-medium">
                           {session.exerciseCount || 1} Exercise
@@ -581,11 +639,11 @@ export default function DashboardHome() {
                       </span>
                     )}
 
-                    {/* Reps */}
+                    {/* Reps or Plank Timer */}
                     <div className="text-left sm:text-right">
-                      <span className="text-[11px] text-gray-400 block font-medium">Valid Reps</span>
-                      <span className="text-xs font-bold text-white">
-                        {session.totalValidReps || 0} / {session.totalReps || 0}
+                      <span className="text-[11px] text-gray-400 block font-medium">{volumeDisplay.label}</span>
+                      <span className={`text-xs font-bold ${volumeDisplay.isTimerOnly ? 'text-[#00f3ff]' : 'text-white'}`}>
+                        {volumeDisplay.value}
                       </span>
                     </div>
 
